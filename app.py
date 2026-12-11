@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import streamlit as st
+from streamlit.errors import StreamlitSecretNotFoundError
 
 from titan import TitanError, run_program
+from user_database import record_google_login
 
 
 st.set_page_config(
@@ -78,6 +80,27 @@ def load_challenge() -> None:
     st.session_state.active_page = "Playground"
 
 
+def google_auth_is_configured() -> bool:
+    try:
+        auth_config = st.secrets["auth"]
+    except (KeyError, StreamlitSecretNotFoundError):
+        return False
+
+    required_keys = (
+        "client_id",
+        "client_secret",
+        "cookie_secret",
+        "redirect_uri",
+        "server_metadata_url",
+    )
+    return all(auth_config.get(key) for key in required_keys)
+
+
+def sign_out() -> None:
+    st.session_state.pop("authenticated_google_subject", None)
+    st.logout()
+
+
 st.markdown(
     """
     <style>
@@ -117,6 +140,46 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+auth_configured = google_auth_is_configured()
+if not auth_configured or not st.user.is_logged_in:
+    st.markdown('<div class="eyebrow">WELCOME TO TITAN LAB</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="hero-title">A better way to<br><span style="color:#b8f34a">learn to code.</span></div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<div class="hero-copy">Sign in with Google to open the Titan programming language studio.</div>',
+        unsafe_allow_html=True,
+    )
+    if auth_configured:
+        st.markdown("")
+        st.button("Continue with Google", type="primary", on_click=st.login)
+        st.caption(
+            "Your Google name, email, and profile photo are saved for account identification. "
+            "Your Google password and OAuth tokens are never stored."
+        )
+    else:
+        st.info(
+            "Google sign-in is not configured. Add the Streamlit [auth] settings "
+            "described in the README to enable login."
+        )
+    st.stop()
+
+google_identity = st.user.to_dict()
+google_subject = google_identity.get("sub")
+if not google_subject:
+    st.error("Google did not provide an account identifier. Please sign in again.")
+    st.stop()
+
+if st.session_state.get("authenticated_google_subject") != google_subject:
+    record_google_login(
+        subject=google_subject,
+        email=google_identity.get("email"),
+        name=google_identity.get("name"),
+        picture=google_identity.get("picture"),
+    )
+    st.session_state.authenticated_google_subject = google_subject
+
 if "source_code" not in st.session_state:
     st.session_state.source_code = STARTERS["Looping · count to five"]
 if "last_run" not in st.session_state:
@@ -136,6 +199,12 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
+    st.caption(
+        f"Signed in with Google as "
+        f"{google_identity.get('name') or google_identity.get('email') or 'Google user'}"
+    )
+    st.button("Sign out", on_click=sign_out, use_container_width=True)
+    st.markdown("---")
     st.markdown('<div class="surface-label">Workspace</div>', unsafe_allow_html=True)
     st.radio(
         "Workspace",
