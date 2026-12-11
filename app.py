@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from titan import TitanError, run_program
-from user_database import record_google_login
+from user_database import DEFAULT_DATABASE_PATH, record_google_login
 
 
 st.set_page_config(
@@ -99,6 +102,16 @@ def google_auth_is_configured() -> bool:
 def sign_out() -> None:
     st.session_state.pop("authenticated_google_subject", None)
     st.logout()
+
+
+def configured_admin_emails() -> set[str]:
+    admin_emails = st.secrets.get("admin_emails", [])
+    if not isinstance(admin_emails, list) or not all(
+        isinstance(email, str) for email in admin_emails
+    ):
+        st.error("The admin_emails setting must be a list of email addresses.")
+        return set()
+    return {email.strip().casefold() for email in admin_emails if email.strip()}
 
 
 st.markdown(
@@ -204,6 +217,21 @@ with st.sidebar:
         f"{google_identity.get('name') or google_identity.get('email') or 'Google user'}"
     )
     st.button("Sign out", on_click=sign_out, use_container_width=True)
+    signed_in_email = str(google_identity.get("email") or "").strip().casefold()
+    if signed_in_email and signed_in_email in configured_admin_emails():
+        database_path = Path(
+            os.environ.get("TITAN_USER_DB") or DEFAULT_DATABASE_PATH
+        )
+        if database_path.is_file():
+            st.download_button(
+                "Download user database",
+                data=database_path.read_bytes(),
+                file_name="users.sqlite3",
+                mime="application/vnd.sqlite3",
+                use_container_width=True,
+            )
+        else:
+            st.warning("The user database file was not found on this host.")
     st.markdown("---")
     st.markdown('<div class="surface-label">Workspace</div>', unsafe_allow_html=True)
     st.radio(

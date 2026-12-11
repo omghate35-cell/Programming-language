@@ -23,6 +23,8 @@ The app uses Streamlit's OpenID Connect support with Google. In Google Cloud Con
 Add these values to `.streamlit/secrets.toml` for local development (or the app's **Secrets** settings when deployed):
 
 ```toml
+admin_emails = ["you@example.com"]
+
 [auth]
 redirect_uri = "http://localhost:8501/oauth2callback"
 cookie_secret = "replace-with-a-long-random-secret"
@@ -33,7 +35,9 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 
 Use the deployed callback URL in `redirect_uri` when deploying. Keep `secrets.toml` and all OAuth credentials private.
 
-After sign-in, the app saves the Google account subject, email, name, profile photo URL, login type, account creation time, last login time, and login count in a SQLite `users` table. It does not save Google passwords or OAuth tokens. The default database is `~/.titan-language-lab/users.sqlite3`; set `TITAN_USER_DB` to choose another path. The database is local to the app host, so use a managed persistent database for deployments that need durable storage across host restarts or multiple app instances.
+The optional top-level `admin_emails` list grants database-download access to those Google accounts. Only listed accounts see the **Download user database** button in the sidebar. Treat the downloaded file as sensitive personal data; omit the setting to disable database downloads.
+
+After sign-in, the app saves the Google account subject, email, name, profile photo URL, login type, account creation time, last login time, and login count in a SQLite `users` table. It does not save Google passwords or OAuth tokens. The default database is `users.sqlite3` in the project folder; it is excluded from Git because it contains personal account data. Set `TITAN_USER_DB` to choose another path. The database is local to the app host, so use a managed persistent database for deployments that need durable storage across host restarts or multiple app instances.
 
 ## Deploy on Streamlit Community Cloud
 

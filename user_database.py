@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 
-DEFAULT_DATABASE_PATH = Path.home() / ".titan-language-lab" / "users.sqlite3"
+DEFAULT_DATABASE_PATH = Path(__file__).resolve().parent / "users.sqlite3"
 
 
 def record_google_login(
