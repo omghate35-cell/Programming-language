@@ -237,7 +237,7 @@ if page == "Playground":
             st.caption("Check the line and column shown above, then try again.")
         else:
             env = result["environment"]
-            st.success("Program finished successfully.", icon="Done")
+            st.success("Program finished successfully.")
             metric_a, metric_b = st.columns(2)
             metric_a.metric("Variables", len(env))
             metric_b.metric("Operations", result["steps"])
