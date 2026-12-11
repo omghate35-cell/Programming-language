@@ -233,7 +233,7 @@ if page == "Playground":
                 unsafe_allow_html=True,
             )
         elif not result["ok"]:
-            st.error(result["error"], icon="⚠️")
+            st.error(result["error"], icon=":material/check_circle:")
             st.caption("Check the line and column shown above, then try again.")
         else:
             env = result["environment"]
