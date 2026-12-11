@@ -1,0 +1,398 @@
+"""Lexer, parser, and bounded interpreter for the Titan teaching language."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple, Union
+
+
+@dataclass(frozen=True)
+class Token:
+    kind: str
+    value: Union[str, int, float]
+    line: int
+    column: int
+
+
+class TitanError(Exception):
+    def __init__(self, message: str, line: int, column: int) -> None:
+        self.message = message
+        self.line = line
+        self.column = column
+        super().__init__(f"{message} (line {line}, column {column})")
+
+
+class TitanSyntaxError(TitanError):
+    """A source-level syntax error."""
+
+
+class TitanRuntimeError(TitanError):
+    """An error raised while evaluating a valid Titan program."""
+
+
+_TOKEN_RE = re.compile(
+    r"(?P<SPACE>[ \t\r\n]+)"
+    r"|(?P<COMMENT>\#[^\r\n]*)"
+    r"|(?P<NUMBER>\d+(?:\.\d+)?)"
+    r"|(?P<IDENT>[A-Za-z_][A-Za-z0-9_]*)"
+    r"|(?P<COMPARE>==|<=|>=|<|>)"
+    r"|(?P<OP>[+\-*/])"
+    r"|(?P<ASSIGN>=)"
+    r"|(?P<LPAREN>\()|(?P<RPAREN>\))"
+    r"|(?P<LBRACE>\{)|(?P<RBRACE>\})"
+    r"|(?P<SEMI>;)"
+    r"|(?P<MISMATCH>.)"
+)
+_KEYWORDS = {"if": "IF", "else": "ELSE", "while": "WHILE", "for": "FOR"}
+
+
+def tokenize(source: str) -> List[Token]:
+    tokens: List[Token] = []
+    line = 1
+    column = 1
+    for match in _TOKEN_RE.finditer(source):
+        kind = match.lastgroup
+        value = match.group()
+        token_line, token_column = line, column
+
+        if kind == "MISMATCH":
+            raise TitanSyntaxError(f"Unexpected character {value!r}", line, column)
+        if kind not in ("SPACE", "COMMENT"):
+            if kind == "IDENT" and value in _KEYWORDS:
+                kind = _KEYWORDS[value]
+            elif kind == "NUMBER":
+                kind = "NUMBER"
+                value = float(value) if "." in value else int(value)
+            tokens.append(Token(kind or "", value, token_line, token_column))
+
+        if "\n" in match.group():
+            line += match.group().count("\n")
+            column = len(match.group().rsplit("\n", 1)[-1]) + 1
+        else:
+            column += len(match.group())
+
+    tokens.append(Token("EOF", "", line, column))
+    return tokens
+
+
+@dataclass
+class Number:
+    value: Union[int, float]
+    token: Token
+
+
+@dataclass
+class Variable:
+    name: str
+    token: Token
+
+
+@dataclass
+class Unary:
+    operator: str
+    operand: object
+    token: Token
+
+
+@dataclass
+class Binary:
+    left: object
+    operator: str
+    right: object
+    token: Token
+
+
+@dataclass
+class Comparison:
+    left: object
+    operator: str
+    right: object
+    token: Token
+
+
+@dataclass
+class Assignment:
+    name: str
+    expression: object
+    token: Token
+
+
+@dataclass
+class Block:
+    statements: List[object]
+    token: Token
+
+
+@dataclass
+class IfStatement:
+    condition: object
+    then_branch: object
+    else_branch: Optional[object]
+    token: Token
+
+
+@dataclass
+class WhileStatement:
+    condition: object
+    body: object
+    token: Token
+
+
+@dataclass
+class ForStatement:
+    initializer: Assignment
+    condition: object
+    step: Assignment
+    body: object
+    token: Token
+
+
+class Parser:
+    def __init__(self, tokens: List[Token]) -> None:
+        self.tokens = tokens
+        self.position = 0
+
+    def peek(self) -> Token:
+        return self.tokens[self.position]
+
+    def accept(self, kind: str) -> Optional[Token]:
+        if self.peek().kind == kind:
+            token = self.peek()
+            self.position += 1
+            return token
+        return None
+
+    def expect(self, kind: str) -> Token:
+        token = self.peek()
+        if token.kind != kind:
+            expected = "end of input" if kind == "EOF" else kind.lower()
+            actual = "end of input" if token.kind == "EOF" else repr(token.value)
+            raise TitanSyntaxError(f"Expected {expected}, found {actual}", token.line, token.column)
+        self.position += 1
+        return token
+
+    def parse(self) -> Block:
+        statements: List[object] = []
+        start = self.peek()
+        while self.peek().kind != "EOF":
+            statements.append(self.statement())
+        return Block(statements, start)
+
+    def statement(self) -> object:
+        token = self.peek()
+        if token.kind == "LBRACE":
+            statement = self.block()
+        elif token.kind == "IF":
+            statement = self.if_statement()
+        elif token.kind == "WHILE":
+            statement = self.while_statement()
+        elif token.kind == "FOR":
+            statement = self.for_statement()
+        else:
+            statement = self.assignment()
+            self.accept("SEMI")
+        return statement
+
+    def block(self) -> Block:
+        opening = self.expect("LBRACE")
+        statements: List[object] = []
+        while self.peek().kind not in ("RBRACE", "EOF"):
+            statements.append(self.statement())
+        self.expect("RBRACE")
+        self.accept("SEMI")
+        return Block(statements, opening)
+
+    def if_statement(self) -> IfStatement:
+        token = self.expect("IF")
+        self.expect("LPAREN")
+        condition = self.expression()
+        self.expect("RPAREN")
+        then_branch = self.statement()
+        else_branch = None
+        if self.accept("ELSE"):
+            else_branch = self.statement()
+        return IfStatement(condition, then_branch, else_branch, token)
+
+    def while_statement(self) -> WhileStatement:
+        token = self.expect("WHILE")
+        self.expect("LPAREN")
+        condition = self.expression()
+        self.expect("RPAREN")
+        return WhileStatement(condition, self.statement(), token)
+
+    def for_statement(self) -> ForStatement:
+        token = self.expect("FOR")
+        self.expect("LPAREN")
+        initializer = self.assignment()
+        self.expect("SEMI")
+        condition = self.expression()
+        self.expect("SEMI")
+        step = self.assignment()
+        self.expect("RPAREN")
+        return ForStatement(initializer, condition, step, self.statement(), token)
+
+    def assignment(self) -> Assignment:
+        name = self.expect("IDENT")
+        self.expect("ASSIGN")
+        return Assignment(str(name.value), self.expression(), name)
+
+    def expression(self) -> object:
+        left = self.additive()
+        if self.peek().kind == "COMPARE":
+            operator = self.expect("COMPARE")
+            return Comparison(left, str(operator.value), self.additive(), operator)
+        return left
+
+    def additive(self) -> object:
+        node = self.multiplicative()
+        while self.peek().kind == "OP" and self.peek().value in ("+", "-"):
+            operator = self.expect("OP")
+            node = Binary(node, str(operator.value), self.multiplicative(), operator)
+        return node
+
+    def multiplicative(self) -> object:
+        node = self.unary()
+        while self.peek().kind == "OP" and self.peek().value in ("*", "/"):
+            operator = self.expect("OP")
+            node = Binary(node, str(operator.value), self.unary(), operator)
+        return node
+
+    def unary(self) -> object:
+        if self.peek().kind == "OP" and self.peek().value in ("+", "-"):
+            operator = self.expect("OP")
+            return Unary(str(operator.value), self.unary(), operator)
+        return self.factor()
+
+    def factor(self) -> object:
+        token = self.peek()
+        if token.kind == "NUMBER":
+            self.position += 1
+            return Number(token.value, token)  # type: ignore[arg-type]
+        if token.kind == "IDENT":
+            self.position += 1
+            return Variable(str(token.value), token)
+        if self.accept("LPAREN"):
+            node = self.expression()
+            self.expect("RPAREN")
+            return node
+        actual = "end of input" if token.kind == "EOF" else repr(token.value)
+        raise TitanSyntaxError(f"Expected a number, variable, or parenthesized expression; found {actual}", token.line, token.column)
+
+
+def _location(node: object) -> Tuple[int, int]:
+    token = getattr(node, "token")
+    return token.line, token.column
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], int]:
+    environment: Dict[str, object] = {}
+    steps = [0]
+
+    def tick(node: object) -> None:
+        steps[0] += 1
+        if steps[0] > max_steps:
+            line, column = _location(node)
+            raise TitanRuntimeError(
+                f"Execution limit of {max_steps} operations reached", line, column
+            )
+
+    def evaluate(node: object) -> object:
+        tick(node)
+        if isinstance(node, Number):
+            return node.value
+        if isinstance(node, Variable):
+            if node.name not in environment:
+                line, column = _location(node)
+                raise TitanRuntimeError(f"Undefined variable {node.name!r}", line, column)
+            return environment[node.name]
+        if isinstance(node, Unary):
+            value = evaluate(node.operand)
+            if not _is_number(value):
+                line, column = _location(node)
+                raise TitanRuntimeError("Unary operators need a number", line, column)
+            return value if node.operator == "+" else -value
+        if isinstance(node, Binary):
+            left = evaluate(node.left)
+            right = evaluate(node.right)
+            if not _is_number(left) or not _is_number(right):
+                line, column = _location(node)
+                raise TitanRuntimeError("Arithmetic operators need numbers", line, column)
+            if node.operator == "+":
+                return left + right
+            if node.operator == "-":
+                return left - right
+            if node.operator == "*":
+                return left * right
+            if right == 0:
+                line, column = _location(node)
+                raise TitanRuntimeError("Division by zero", line, column)
+            return left / right
+        if isinstance(node, Comparison):
+            left = evaluate(node.left)
+            right = evaluate(node.right)
+            if not _is_number(left) or not _is_number(right):
+                line, column = _location(node)
+                raise TitanRuntimeError("Comparisons need numbers", line, column)
+            if node.operator == "==":
+                return left == right
+            if node.operator == "<":
+                return left < right
+            if node.operator == ">":
+                return left > right
+            if node.operator == "<=":
+                return left <= right
+            return left >= right
+        line, column = _location(node)
+        raise TitanRuntimeError("Unsupported expression", line, column)
+
+    def run(node: object) -> None:
+        tick(node)
+        if isinstance(node, Block):
+            for statement in node.statements:
+                run(statement)
+        elif isinstance(node, Assignment):
+            environment[node.name] = evaluate(node.expression)
+        elif isinstance(node, IfStatement):
+            condition = evaluate(node.condition)
+            if not isinstance(condition, bool):
+                line, column = _location(node)
+                raise TitanRuntimeError("An if condition must be a comparison", line, column)
+            if condition:
+                run(node.then_branch)
+            elif node.else_branch is not None:
+                run(node.else_branch)
+        elif isinstance(node, WhileStatement):
+            while True:
+                condition = evaluate(node.condition)
+                if not isinstance(condition, bool):
+                    line, column = _location(node)
+                    raise TitanRuntimeError("A while condition must be a comparison", line, column)
+                if not condition:
+                    break
+                run(node.body)
+        elif isinstance(node, ForStatement):
+            run(node.initializer)
+            while True:
+                condition = evaluate(node.condition)
+                if not isinstance(condition, bool):
+                    line, column = _location(node)
+                    raise TitanRuntimeError("A for condition must be a comparison", line, column)
+                if not condition:
+                    break
+                run(node.body)
+                run(node.step)
+
+    run(program)
+    return environment, steps[0]
+
+
+def run_program(source: str, max_steps: int = 10000) -> Tuple[List[Token], Dict[str, object], int]:
+    tokens = tokenize(source)
+    program = Parser(tokens).parse()
+    environment, steps = execute(program, max_steps=max_steps)
+    return tokens[:-1], environment, steps
