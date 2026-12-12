@@ -2,14 +2,9 @@
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 import streamlit as st
-from streamlit.errors import StreamlitSecretNotFoundError
 
 from titan import TitanError, run_program
-from user_database import DEFAULT_DATABASE_PATH, record_google_login
 
 
 st.set_page_config(
@@ -83,37 +78,6 @@ def load_challenge() -> None:
     st.session_state.active_page = "Playground"
 
 
-def google_auth_is_configured() -> bool:
-    try:
-        auth_config = st.secrets["auth"]
-    except (KeyError, StreamlitSecretNotFoundError):
-        return False
-
-    required_keys = (
-        "client_id",
-        "client_secret",
-        "cookie_secret",
-        "redirect_uri",
-        "server_metadata_url",
-    )
-    return all(auth_config.get(key) for key in required_keys)
-
-
-def sign_out() -> None:
-    st.session_state.pop("authenticated_google_subject", None)
-    st.logout()
-
-
-def configured_admin_emails() -> set[str]:
-    admin_emails = st.secrets.get("admin_emails", [])
-    if not isinstance(admin_emails, list) or not all(
-        isinstance(email, str) for email in admin_emails
-    ):
-        st.error("The admin_emails setting must be a list of email addresses.")
-        return set()
-    return {email.strip().casefold() for email in admin_emails if email.strip()}
-
-
 st.markdown(
     """
     <style>
@@ -153,46 +117,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-auth_configured = google_auth_is_configured()
-if not auth_configured or not st.user.is_logged_in:
-    st.markdown('<div class="eyebrow">WELCOME TO TITAN LAB</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="hero-title">A better way to<br><span style="color:#b8f34a">learn to code.</span></div>',
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        '<div class="hero-copy">Sign in with Google to open the Titan programming language studio.</div>',
-        unsafe_allow_html=True,
-    )
-    if auth_configured:
-        st.markdown("")
-        st.button("Continue with Google", type="primary", on_click=st.login)
-        st.caption(
-            "Your Google name, email, and profile photo are saved for account identification. "
-            "Your Google password and OAuth tokens are never stored."
-        )
-    else:
-        st.info(
-            "Google sign-in is not configured. Add the Streamlit [auth] settings "
-            "described in the README to enable login."
-        )
-    st.stop()
-
-google_identity = st.user.to_dict()
-google_subject = google_identity.get("sub")
-if not google_subject:
-    st.error("Google did not provide an account identifier. Please sign in again.")
-    st.stop()
-
-if st.session_state.get("authenticated_google_subject") != google_subject:
-    record_google_login(
-        subject=google_subject,
-        email=google_identity.get("email"),
-        name=google_identity.get("name"),
-        picture=google_identity.get("picture"),
-    )
-    st.session_state.authenticated_google_subject = google_subject
-
 if "source_code" not in st.session_state:
     st.session_state.source_code = STARTERS["Looping · count to five"]
 if "last_run" not in st.session_state:
@@ -212,26 +136,6 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
-    st.caption(
-        f"Signed in with Google as "
-        f"{google_identity.get('name') or google_identity.get('email') or 'Google user'}"
-    )
-    st.button("Sign out", on_click=sign_out, use_container_width=True)
-    signed_in_email = str(google_identity.get("email") or "").strip().casefold()
-    if signed_in_email and signed_in_email in configured_admin_emails():
-        database_path = Path(
-            os.environ.get("TITAN_USER_DB") or DEFAULT_DATABASE_PATH
-        )
-        if database_path.is_file():
-            st.download_button(
-                "Download user database",
-                data=database_path.read_bytes(),
-                file_name="users.sqlite3",
-                mime="application/vnd.sqlite3",
-                use_container_width=True,
-            )
-        else:
-            st.warning("The user database file was not found on this host.")
     st.markdown("---")
     st.markdown('<div class="surface-label">Workspace</div>', unsafe_allow_html=True)
     st.radio(
@@ -330,7 +234,7 @@ if page == "Playground":
                 unsafe_allow_html=True,
             )
         elif not result["ok"]:
-            st.error(result["error"], icon=":material/check_circle:")
+            st.error(result["error"], icon=":material/error:")
             st.caption("Check the line and column shown above, then try again.")
         else:
             env = result["environment"]
@@ -383,7 +287,7 @@ elif page == "Learn":
         ("02", "Expressions", "Multiplication and division happen before addition and subtraction. Parentheses make the order explicit.", "result = 4 + 3 * (8 - 6)"),
         ("03", "Make a decision", "A comparison gives an if statement a true-or-false condition. The else branch is optional.", "if (score >= 60) {\n    passed = 1\n} else {\n    passed = 0\n}"),
         ("04", "Repeat with a loop", "A while loop repeats as long as its condition stays true. Update the counter inside the block.", "i = 1\nwhile (i <= 3) {\n    total = i\n    i = i + 1\n}"),
-        ("05", "Count with for", "A for loop keeps initialization, condition, and update together.", "for (i = 1; i <= 5; i = i + 1) {\n    total = total + i\n}"),
+        ("05", "Count with for", "A for loop keeps initialization, condition, and update together.", "total = 0\nfor (i = 1; i <= 5; i = i + 1) {\n    total = total + i\n}"),
     ]
     for number, title, copy, code in lessons:
         with st.expander(f"{number}  ·  {title}", expanded=number == "01"):

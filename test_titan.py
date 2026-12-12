@@ -36,6 +36,21 @@ if (total == 15) {
         with self.assertRaisesRegex(TitanRuntimeError, "Execution limit"):
             run_program("i = 1\nwhile (i > 0) { i = i + 1 }", max_steps=30)
 
+    def test_unary_operator_and_nested_conditional(self):
+        _, environment, _ = run_program(
+            "x = -(3 + 2)\n"
+            "if (2 > 1) {\n"
+            "    result = x + 10\n"
+            "} else {\n"
+            "    result = 0\n"
+            "}"
+        )
+        self.assertEqual(environment, {"x": -5, "result": 5})
+
+    def test_division_by_zero_has_source_location(self):
+        with self.assertRaisesRegex(TitanRuntimeError, "Division by zero.*line 1"):
+            run_program("answer = 10 / (5 - 5)")
+
 
 if __name__ == "__main__":
     unittest.main()
