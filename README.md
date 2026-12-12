@@ -24,6 +24,7 @@ Add these values to `.streamlit/secrets.toml` for local development (or the app'
 
 ```toml
 admin_emails = ["omghate35@gmail.com"]
+
 [auth]
 redirect_uri = "http://localhost:8501/oauth2callback"
 cookie_secret = "replace-with-a-long-random-secret"
