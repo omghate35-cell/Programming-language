@@ -41,6 +41,11 @@ STARTERS = {
         "    i = i + 1\n"
         "}"
     ),
+    "Strings · greet a name": (
+        'name = "Titan"\n'
+        'greeting = "Hello, " + name\n'
+        "print(greeting)"
+    ),
 }
 
 CHALLENGES = {
@@ -209,12 +214,13 @@ if page == "Playground":
         )
         if run_clicked:
             try:
-                tokens, environment, steps = run_program(st.session_state.source_code)
+                tokens, environment, steps, output = run_program(st.session_state.source_code)
                 st.session_state.last_run = {
                     "ok": True,
                     "tokens": tokens,
                     "environment": environment,
                     "steps": steps,
+                    "output": output,
                 }
             except TitanError as error:
                 st.session_state.last_run = {"ok": False, "error": str(error)}
@@ -242,6 +248,9 @@ if page == "Playground":
             metric_a, metric_b = st.columns(2)
             metric_a.metric("Variables", len(env))
             metric_b.metric("Operations", result["steps"])
+            if result["output"]:
+                st.markdown('<div class="surface-label">PRINT OUTPUT</div>', unsafe_allow_html=True)
+                st.code("\n".join(result["output"]))
             if env:
                 st.markdown('<div class="surface-label">FINAL VARIABLE STATE</div>', unsafe_allow_html=True)
                 st.json(env)
@@ -265,6 +274,9 @@ if page == "Playground":
             ```titan
             score = 72
             distance = abs(-12)
+            name = "Titan"
+            greeting = "Hello, " + name
+            print(greeting)
             if (score >= 60) {
                 badge = 1
             } else {
@@ -277,6 +289,7 @@ if page == "Playground":
             ```
             Operators: `+ - * /` and `== < > <= >=`. Use `#` for a comment.
             Math functions: `abs`, `min`, `max`, `sqrt`, `pow`, and `round`.
+            Strings: double or single quotes; `print`, `len`, `upper`, and `lower`.
             """
         )
 
@@ -290,13 +303,14 @@ elif page == "Learn":
         ("03", "Make a decision", "A comparison gives an if statement a true-or-false condition. The else branch is optional.", "if (score >= 60) {\n    passed = 1\n} else {\n    passed = 0\n}"),
         ("04", "Repeat with a loop", "A while loop repeats as long as its condition stays true. Update the counter inside the block.", "i = 1\nwhile (i <= 3) {\n    total = i\n    i = i + 1\n}"),
         ("05", "Count with for", "A for loop keeps initialization, condition, and update together.", "total = 0\nfor (i = 1; i <= 5; i = i + 1) {\n    total = total + i\n}"),
+        ("06", "Strings & output", "Quoted text can be stored, joined with +, transformed, and printed.", 'name = "Titan"\nprint("Hello, " + name)\nlength = len(name)'),
     ]
     for number, title, copy, code in lessons:
         with st.expander(f"{number}  ·  {title}", expanded=number == "01"):
             text_col, code_col = st.columns([1, 1])
             text_col.write(copy)
             code_col.code(code, language="text")
-    st.info("Titan currently produces its result as the final variable state; it does not yet include print statements, user-defined functions, or strings.")
+    st.info("Titan produces final variable values and print output. User-defined functions are not available yet.")
 
 else:
     st.markdown('<div class="surface-label">03 / PRACTICE DECK</div>', unsafe_allow_html=True)
@@ -315,7 +329,7 @@ else:
     load_col.button("Load starter into Playground", on_click=load_challenge, use_container_width=True)
     if check_col.button("Check my current program", use_container_width=True):
         try:
-            _, environment, _ = run_program(st.session_state.source_code)
+            _, environment, _, _ = run_program(st.session_state.source_code)
             expected = challenge["expected"]
             if all(environment.get(name) == value for name, value in expected.items()):
                 st.success("Challenge complete — your program reached the target state.")

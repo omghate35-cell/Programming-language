@@ -42,4 +42,13 @@ Built-in math functions:
 - `pow(number, exponent)`
 - `round(number)`
 
+Built-in string and output functions:
+
+- `"text"` or `'text'` string literals
+- `print(value)`
+- `"left" + "right"` string concatenation
+- `len(text)`
+- `upper(text)`
+- `lower(text)`
+
 Use `#` to start a comment. A program is limited to 10,000 interpreter operations per run.

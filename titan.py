@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import math
+import ast
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -34,6 +35,7 @@ class TitanRuntimeError(TitanError):
 
 _TOKEN_RE = re.compile(
     r"(?P<SPACE>[ \t\r\n]+)"
+    r"|(?P<STRING>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')"
     r"|(?P<COMMENT>\#[^\r\n]*)"
     r"|(?P<NUMBER>\d+(?:\.\d+)?)"
     r"|(?P<IDENT>[A-Za-z_][A-Za-z0-9_]*)"
@@ -66,6 +68,8 @@ def tokenize(source: str) -> List[Token]:
             elif kind == "NUMBER":
                 kind = "NUMBER"
                 value = float(value) if "." in value else int(value)
+            elif kind == "STRING":
+                value = ast.literal_eval(str(value))
             tokens.append(Token(kind or "", value, token_line, token_column))
 
         if "\n" in match.group():
@@ -81,6 +85,12 @@ def tokenize(source: str) -> List[Token]:
 @dataclass
 class Number:
     value: Union[int, float]
+    token: Token
+
+
+@dataclass
+class String:
+    value: str
     token: Token
 
 
@@ -123,6 +133,12 @@ class Comparison:
 @dataclass
 class Assignment:
     name: str
+    expression: object
+    token: Token
+
+
+@dataclass
+class ExpressionStatement:
     expression: object
     token: Token
 
@@ -198,6 +214,9 @@ class Parser:
             statement = self.while_statement()
         elif token.kind == "FOR":
             statement = self.for_statement()
+        elif token.kind == "IDENT" and self.position + 1 < len(self.tokens) and self.tokens[self.position + 1].kind == "LPAREN":
+            statement = ExpressionStatement(self.expression(), token)
+            self.accept("SEMI")
         else:
             statement = self.assignment()
             self.accept("SEMI")
@@ -278,6 +297,9 @@ class Parser:
         if token.kind == "NUMBER":
             self.position += 1
             return Number(token.value, token)  # type: ignore[arg-type]
+        if token.kind == "STRING":
+            self.position += 1
+            return String(str(token.value), token)
         if token.kind == "IDENT":
             self.position += 1
             if self.accept("LPAREN"):
@@ -306,9 +328,10 @@ def _is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], int]:
+def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], int, List[str]]:
     environment: Dict[str, object] = {}
     steps = [0]
+    output: List[str] = []
 
     def tick(node: object) -> None:
         steps[0] += 1
@@ -322,6 +345,8 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
         tick(node)
         if isinstance(node, Number):
             return node.value
+        if isinstance(node, String):
+            return node.value
         if isinstance(node, Variable):
             if node.name not in environment:
                 line, column = _location(node)
@@ -329,6 +354,15 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
             return environment[node.name]
         if isinstance(node, FunctionCall):
             arguments = [evaluate(argument) for argument in node.arguments]
+            if node.name == "print":
+                output.append("".join(str(argument) for argument in arguments))
+                return ""
+            if node.name == "len" and len(arguments) == 1 and isinstance(arguments[0], str):
+                return len(arguments[0])
+            if node.name == "upper" and len(arguments) == 1 and isinstance(arguments[0], str):
+                return arguments[0].upper()
+            if node.name == "lower" and len(arguments) == 1 and isinstance(arguments[0], str):
+                return arguments[0].lower()
             if any(not _is_number(argument) for argument in arguments):
                 line, column = _location(node)
                 raise TitanRuntimeError("Built-in functions need number arguments", line, column)
@@ -366,6 +400,8 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
         if isinstance(node, Binary):
             left = evaluate(node.left)
             right = evaluate(node.right)
+            if node.operator == "+" and isinstance(left, str) and isinstance(right, str):
+                return left + right
             if not _is_number(left) or not _is_number(right):
                 line, column = _location(node)
                 raise TitanRuntimeError("Arithmetic operators need numbers", line, column)
@@ -382,6 +418,8 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
         if isinstance(node, Comparison):
             left = evaluate(node.left)
             right = evaluate(node.right)
+            if node.operator == "==" and isinstance(left, str) and isinstance(right, str):
+                return left == right
             if not _is_number(left) or not _is_number(right):
                 line, column = _location(node)
                 raise TitanRuntimeError("Comparisons need numbers", line, column)
@@ -404,6 +442,8 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                 run(statement)
         elif isinstance(node, Assignment):
             environment[node.name] = evaluate(node.expression)
+        elif isinstance(node, ExpressionStatement):
+            evaluate(node.expression)
         elif isinstance(node, IfStatement):
             condition = evaluate(node.condition)
             if not isinstance(condition, bool):
@@ -435,11 +475,11 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                 run(node.step)
 
     run(program)
-    return environment, steps[0]
+    return environment, steps[0], output
 
 
-def run_program(source: str, max_steps: int = 10000) -> Tuple[List[Token], Dict[str, object], int]:
+def run_program(source: str, max_steps: int = 10000) -> Tuple[List[Token], Dict[str, object], int, List[str]]:
     tokens = tokenize(source)
     program = Parser(tokens).parse()
-    environment, steps = execute(program, max_steps=max_steps)
-    return tokens[:-1], environment, steps
+    environment, steps, output = execute(program, max_steps=max_steps)
+    return tokens[:-1], environment, steps, output
