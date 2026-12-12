@@ -334,16 +334,28 @@ if page == "Playground":
 elif page == "Learn":
     st.markdown('<div class="surface-label">02 / THE FIELD GUIDE</div>', unsafe_allow_html=True)
     st.markdown('<div class="surface-title">Learn Titan by building it.</div>', unsafe_allow_html=True)
-    st.markdown('<div class="hero-copy">Each feature is a small new tool. Read the pattern, then open the playground and change something.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="hero-copy">Every lesson includes a complete Titan example. Read the pattern, then try it in the Playground.</div>', unsafe_allow_html=True)
     lessons = [
         ("01", "Values & variables", "Names remember values so you can reuse and update them.", "lives = 3\nbonus = lives + 2"),
-        ("02", "Expressions", "Multiplication and division happen before addition and subtraction. Parentheses make the order explicit.", "result = 4 + 3 * (8 - 6)"),
-        ("03", "Make a decision", "A comparison gives an if statement a true-or-false condition. The else branch is optional.", "if (score >= 60) {\n    passed = 1\n} else {\n    passed = 0\n}"),
+        ("02", "Arithmetic & math functions", "Titan supports arithmetic and built-in math helpers.", "whole = abs(-7)\nsmallest = min(3, 8, 2)\nlargest = max(3, 8, 2)\nroot = sqrt(25)\npower = pow(2, 5)\nrounded = round(3.6)\nresult = 4 + 3 * (8 - 6)"),
+        ("03", "Make a decision", "A comparison gives an if statement a true-or-false condition. The else branch is optional.", "score = 72\nif (score >= 60) {\n    passed = 1\n} else {\n    passed = 0\n}"),
         ("04", "Repeat with a loop", "A while loop repeats as long as its condition stays true. Update the counter inside the block.", "i = 1\nwhile (i <= 3) {\n    total = i\n    i = i + 1\n}"),
         ("05", "Count with for", "A for loop keeps initialization, condition, and update together.", "total = 0\nfor (i = 1; i <= 5; i = i + 1) {\n    total = total + i\n}"),
-        ("06", "Strings & output", "Quoted text can be stored, joined with +, transformed, and printed.", 'name = "Titan"\nprint("Hello, " + name)\nlength = len(name)'),
-        ("07", "Built-in data types", "Titan includes numbers, strings, booleans, None, and collection values. Index lists and dictionaries to read or update an item.", 'values = [10, 20, 30]\nvalues[1] = 99\nperson = {"name": "Ada"}\nperson["name"] = "Titan"\npoint = (3, 4)\nprint(type(values))'),
-        ("08", "Data structures & functions", "Iterate over collections, slice and update lists, use common list/set/dictionary methods, and write reusable functions.", 'def total(items) {\n    sum = 0\n    for item in items {\n        sum = sum + item\n    }\n    return sum\n}\nvalues = [2, 4, 6]\nvalues.append(8)\nprint(total(values))'),
+        ("06", "Strings & output", "Create strings, join them, print output, and use string helpers.", 'name = "Titan"\ngreeting = "Hello, " + name\nsize = len(greeting)\nshout = upper(name)\nquiet = lower("LOUD")\nprint(greeting, size, shout, quiet)'),
+        ("07", "Integer, float & complex", "Use the three numeric types and convert values with their constructors.", 'count = int("12")\nprice = float("2.5")\npoint = complex(3, 4)\nconverted = complex(2)\nprint(type(count), type(price), type(point))'),
+        ("08", "Lists", "Lists are mutable ordered sequences. Read and update an item by index.", "scores = [10, 20, 30]\nfirst = scores[0]\nscores[1] = 25\nprint(first, scores)"),
+        ("09", "Tuples & ranges", "Tuples are fixed ordered values; range creates a sequence of integers.", "point = (3, 4)\nx = point[0]\nsteps = range(1, 6, 2)\nthird_step = steps[1]\nprint(x, third_step, len(steps))"),
+        ("10", "Dictionaries", "Dictionaries map keys to values. Read and update entries by key.", 'person = {"name": "Ada", "score": 8}\nname = person["name"]\nperson["score"] = 10\nprint(name, person["score"])'),
+        ("11", "Sets & frozensets", "Sets keep unique values; a frozenset is an immutable set.", 'colors = {"red", "blue", "red"}\nfixed = frozenset(["green", "gold"])\nprint(len(colors), type(fixed))'),
+        ("12", "Booleans & None", "Use `True` and `False` for truth values and `None` for an absent value.", 'active = bool(1)\npaused = False\nresult = None\nprint(type(active), type(paused), type(result))'),
+        ("13", "Collection conversions & type()", "Construct collections from existing sequences and check a value's type.", 'values = [1, 2, 2]\nunique = set(values)\nfixed = tuple(values)\nlookup = dict([("answer", 42)])\nprint(type(unique), type(fixed), lookup["answer"])'),
+        ("14", "Iterate over a collection", "A for-in loop visits each item in a sequence or each key in a dictionary.", "values = [2, 4, 6]\ntotal = 0\nfor value in values {\n    total = total + value\n}\nprint(total)"),
+        ("15", "Membership with in", "Use `in` to check whether a value is present in a collection or dictionary key set.", 'values = [2, 4, 6]\nhas_four = 4 in values\nperson = {"name": "Ada"}\nhas_name = "name" in person\nprint(has_four, has_name)'),
+        ("16", "Slices", "Slices select a range of sequence items; list slices can also be updated.", "values = [10, 20, 30, 40, 50]\nmiddle = values[1:4]\nevery_other = values[::2]\nvalues[1:3] = [21, 31]\nprint(middle, every_other, values)"),
+        ("17", "List methods", "Grow, combine, remove, and retrieve items with the supported list methods.", "items = [1, 2]\nitems.append(3)\nitems.extend([4, 5])\nremoved = items.remove(2)\nlast = items.pop()\nprint(items, last)"),
+        ("18", "Set methods", "Add unique items, remove a present item, or discard an item if it may be absent.", 'tags = {"red"}\ntags.add("blue")\ntags.remove("red")\ntags.discard("missing")\nprint(tags)'),
+        ("19", "Dictionary methods", "Use get for optional keys, update to merge entries, and pop to remove and return a value.", 'person = {"name": "Ada"}\nscore = person.get("score", 0)\nperson.update({"score": 10})\nname = person.pop("name")\nprint(name, score, person["score"])'),
+        ("20", "Functions & return", "Define reusable functions with parameters and return a value. Recursive calls work too.", "def factorial(n) {\n    if (n <= 1) {\n        return 1\n    }\n    return n * factorial(n - 1)\n}\nanswer = factorial(5)\nprint(answer)"),
     ]
     for number, title, copy, code in lessons:
         with st.expander(f"{number}  ·  {title}", expanded=number == "01"):
