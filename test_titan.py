@@ -157,6 +157,100 @@ if (total == 15) {
         with self.assertRaisesRegex(TitanRuntimeError, "collections are limited"):
             run_program('items = [0] * 1000000000')
 
+    def test_collection_iteration_slicing_membership_and_methods(self):
+        source = (
+            "values = [1, 2, 3, 4, 5]\n"
+            "values.append(6)\n"
+            "values.extend([7, 8])\n"
+            "middle = values[1:5:2]\n"
+            "values[1:3] = [20, 30]\n"
+            "has_twenty = 20 in values\n"
+            "has_missing = 99 in values\n"
+            "total = 0\n"
+            "for value in values {\n"
+            "    total = total + value\n"
+            "}\n"
+            "last = values.pop()\n"
+            "values.remove(30)\n"
+            "tags = {\"stack\"}\n"
+            "tags.add(\"queue\")\n"
+            "tags.remove(\"stack\")\n"
+            "record = {\"name\": \"Ada\"}\n"
+            "record.update({\"active\": True})\n"
+            "name = record.get(\"name\")\n"
+            "name_is_key = \"name\" in record\n"
+            "removed_name = record.pop(\"name\")\n"
+            "missing_value = record.get(\"missing\", 7)\n"
+        )
+        _, environment, _, _ = run_program(source)
+        self.assertEqual(environment["middle"], [2, 4])
+        self.assertEqual(environment["values"], [1, 20, 4, 5, 6, 7])
+        self.assertEqual(environment["total"], 81)
+        self.assertTrue(environment["has_twenty"])
+        self.assertFalse(environment["has_missing"])
+        self.assertEqual(environment["last"], 8)
+        self.assertEqual(environment["tags"], {"queue"})
+        self.assertEqual(environment["record"], {"active": True})
+        self.assertEqual(environment["name"], "Ada")
+        self.assertTrue(environment["name_is_key"])
+        self.assertEqual(environment["removed_name"], "Ada")
+        self.assertEqual(environment["missing_value"], 7)
+
+    def test_user_functions_return_values_and_keep_local_variables(self):
+        source = (
+            "base = 10\n"
+            "def factorial(n) {\n"
+            "    if (n <= 1) {\n"
+            "        return 1\n"
+            "    }\n"
+            "    product = n * factorial(n - 1)\n"
+            "    return product\n"
+            "}\n"
+            "result = factorial(6)\n"
+            "def add_base(value) {\n"
+            "    local = value + base\n"
+            "    return local\n"
+            "}\n"
+            "with_base = add_base(5)\n"
+            "def no_result() {\n"
+            "    temporary = 1\n"
+            "}\n"
+            "no_result_value = no_result()\n"
+        )
+        _, environment, _, _ = run_program(source)
+        self.assertEqual(
+            environment,
+            {"base": 10, "result": 720, "with_base": 15, "no_result_value": None},
+        )
+
+    def test_foreach_loop_accepts_parenthesized_header(self):
+        _, environment, _, _ = run_program(
+            "values = [2, 3, 4]\n"
+            "sum = 0\n"
+            "for (value in values) {\n"
+            "    sum = sum + value\n"
+            "}\n"
+            "growing = [1]\n"
+            "for value in growing {\n"
+            "    growing.append(value + 1)\n"
+            "}"
+        )
+        self.assertEqual(environment["sum"], 9)
+        self.assertEqual(environment["growing"], [1, 2])
+
+    def test_return_outside_function_is_a_runtime_error(self):
+        with self.assertRaisesRegex(TitanRuntimeError, "return can only be used inside a function"):
+            run_program("return 1")
+
+    def test_function_recursion_is_bounded(self):
+        source = "def recurse() {\n    return recurse()\n}\nanswer = recurse()"
+        with self.assertRaisesRegex(TitanRuntimeError, "Function call depth limit"):
+            run_program(source)
+
+    def test_foreach_loop_counts_toward_execution_limit(self):
+        with self.assertRaisesRegex(TitanRuntimeError, "Execution limit"):
+            run_program("for item in range(100) {\n}\n", max_steps=20)
+
 
 if __name__ == "__main__":
     unittest.main()

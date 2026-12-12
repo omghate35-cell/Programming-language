@@ -48,6 +48,7 @@ _TOKEN_RE = re.compile(
     r"|(?P<LBRACKET>\[)|(?P<RBRACKET>\])"
     r"|(?P<COMMA>,)"
     r"|(?P<COLON>:)"
+    r"|(?P<DOT>\.)"
     r"|(?P<SEMI>;)"
     r"|(?P<MISMATCH>.)"
 )
@@ -56,6 +57,9 @@ _KEYWORDS = {
     "else": "ELSE",
     "while": "WHILE",
     "for": "FOR",
+    "def": "DEF",
+    "return": "RETURN",
+    "in": "IN",
     "True": "TRUE",
     "False": "FALSE",
     "None": "NONE",
@@ -148,6 +152,22 @@ class Index:
 
 
 @dataclass
+class Slice:
+    start: Optional[object]
+    stop: Optional[object]
+    step: Optional[object]
+    token: Token
+
+
+@dataclass
+class MethodCall:
+    receiver: object
+    name: str
+    arguments: List[object]
+    token: Token
+
+
+@dataclass
 class Unary:
     operator: str
     operand: object
@@ -213,6 +233,33 @@ class ForStatement:
     token: Token
 
 
+@dataclass
+class ForEachStatement:
+    name: str
+    iterable: object
+    body: object
+    token: Token
+
+
+@dataclass
+class FunctionDefinition:
+    name: str
+    parameters: List[str]
+    body: Block
+    token: Token
+
+
+@dataclass
+class ReturnStatement:
+    expression: object
+    token: Token
+
+
+class _ReturnSignal(Exception):
+    def __init__(self, value: object) -> None:
+        self.value = value
+
+
 class Parser:
     def __init__(self, tokens: List[Token]) -> None:
         self.tokens = tokens
@@ -254,12 +301,36 @@ class Parser:
             statement = self.while_statement()
         elif token.kind == "FOR":
             statement = self.for_statement()
-        elif token.kind == "IDENT" and self.position + 1 < len(self.tokens) and self.tokens[self.position + 1].kind == "LPAREN":
-            statement = ExpressionStatement(self.expression(), token)
+        elif token.kind == "DEF":
+            statement = self.function_definition()
+        elif token.kind == "RETURN":
+            return_token = self.expect("RETURN")
+            statement = ReturnStatement(self.expression(), return_token)
             self.accept("SEMI")
+        elif token.kind == "IDENT":
+            statement = self.identifier_statement()
         else:
             statement = self.assignment()
             self.accept("SEMI")
+        return statement
+
+    def identifier_statement(self) -> object:
+        token = self.peek()
+        start = self.position
+        self.position += 1
+        target = self.postfix(Variable(str(token.value), token), token)
+        if isinstance(target, (Variable, Index)) and self.accept("ASSIGN"):
+            statement = Assignment(target, self.expression(), token)
+            self.accept("SEMI")
+            return statement
+
+        self.position = start
+        if self.tokens[self.position + 1].kind in ("LPAREN", "DOT", "LBRACKET"):
+            statement = ExpressionStatement(self.expression(), token)
+            self.accept("SEMI")
+            return statement
+        statement = self.assignment()
+        self.accept("SEMI")
         return statement
 
     def block(self) -> Block:
@@ -289,9 +360,19 @@ class Parser:
         self.expect("RPAREN")
         return WhileStatement(condition, self.statement(), token)
 
-    def for_statement(self) -> ForStatement:
+    def for_statement(self) -> Union[ForStatement, ForEachStatement]:
         token = self.expect("FOR")
-        self.expect("LPAREN")
+        parenthesized = self.accept("LPAREN") is not None
+        if self.peek().kind == "IDENT" and self.position + 1 < len(self.tokens) and self.tokens[self.position + 1].kind == "IN":
+            name = self.expect("IDENT")
+            self.expect("IN")
+            iterable = self.expression()
+            if parenthesized:
+                self.expect("RPAREN")
+            return ForEachStatement(str(name.value), iterable, self.statement(), token)
+        if not parenthesized:
+            found = self.peek()
+            raise TitanSyntaxError("Expected a for-in loop or parenthesized loop header", found.line, found.column)
         initializer = self.assignment()
         self.expect("SEMI")
         condition = self.expression()
@@ -300,20 +381,33 @@ class Parser:
         self.expect("RPAREN")
         return ForStatement(initializer, condition, step, self.statement(), token)
 
+    def function_definition(self) -> FunctionDefinition:
+        token = self.expect("DEF")
+        name = self.expect("IDENT")
+        self.expect("LPAREN")
+        parameters: List[str] = []
+        if self.peek().kind != "RPAREN":
+            parameters.append(str(self.expect("IDENT").value))
+            while self.accept("COMMA"):
+                parameters.append(str(self.expect("IDENT").value))
+        self.expect("RPAREN")
+        body = self.statement()
+        if not isinstance(body, Block):
+            raise TitanSyntaxError("A function body must be a block", body.token.line, body.token.column)
+        return FunctionDefinition(str(name.value), parameters, body, token)
+
     def assignment(self) -> Assignment:
         name = self.expect("IDENT")
-        target: object = Variable(str(name.value), name)
-        while self.accept("LBRACKET"):
-            key = self.expression()
-            self.expect("RBRACKET")
-            target = Index(target, key, name)
+        target = self.postfix(Variable(str(name.value), name), name)
+        if not isinstance(target, (Variable, Index)):
+            raise TitanSyntaxError("Invalid assignment target", name.line, name.column)
         self.expect("ASSIGN")
         return Assignment(target, self.expression(), name)
 
     def expression(self) -> object:
         left = self.additive()
-        if self.peek().kind == "COMPARE":
-            operator = self.expect("COMPARE")
+        if self.peek().kind in ("COMPARE", "IN"):
+            operator = self.expect(self.peek().kind)
             return Comparison(left, str(operator.value), self.additive(), operator)
         return left
 
@@ -378,14 +472,7 @@ class Parser:
         if token.kind == "IDENT":
             self.position += 1
             if self.accept("LPAREN"):
-                arguments: List[object] = []
-                if self.peek().kind != "RPAREN":
-                    arguments.append(self.expression())
-                    while self.accept("COMMA"):
-                        if self.peek().kind == "RPAREN":
-                            break
-                        arguments.append(self.expression())
-                self.expect("RPAREN")
+                arguments = self.call_arguments()
                 return self.postfix(FunctionCall(str(token.value), arguments, token), token)
             return self.postfix(Variable(str(token.value), token), token)
         if self.accept("LPAREN"):
@@ -422,10 +509,39 @@ class Parser:
         return elements
 
     def postfix(self, node: object, token: Token) -> object:
-        while self.accept("LBRACKET"):
-            key = self.expression()
-            self.expect("RBRACKET")
-            node = Index(node, key, token)
+        while True:
+            if self.accept("LBRACKET"):
+                start = None if self.peek().kind in ("COLON", "RBRACKET") else self.expression()
+                if self.accept("COLON"):
+                    stop = None if self.peek().kind in ("COLON", "RBRACKET") else self.expression()
+                    step = None
+                    if self.accept("COLON"):
+                        step = None if self.peek().kind == "RBRACKET" else self.expression()
+                    key: object = Slice(start, stop, step, token)
+                else:
+                    if start is None:
+                        found = self.peek()
+                        raise TitanSyntaxError("An index cannot be empty", found.line, found.column)
+                    key = start
+                self.expect("RBRACKET")
+                node = Index(node, key, token)
+            elif self.accept("DOT"):
+                name = self.expect("IDENT")
+                self.expect("LPAREN")
+                node = MethodCall(node, str(name.value), self.call_arguments(), token)
+            else:
+                return node
+
+    def call_arguments(self) -> List[object]:
+        arguments: List[object] = []
+        if self.peek().kind != "RPAREN":
+            arguments.append(self.expression())
+            while self.accept("COMMA"):
+                if self.peek().kind == "RPAREN":
+                    break
+                arguments.append(self.expression())
+        self.expect("RPAREN")
+        return arguments
         return node
 
 
@@ -482,6 +598,9 @@ def _bounded_values(value: object) -> List[object]:
 
 def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], int, List[str]]:
     environment: Dict[str, object] = {}
+    scopes: List[Dict[str, object]] = [environment]
+    functions: Dict[str, FunctionDefinition] = {}
+    call_depth = [0]
     steps = [0]
     output: List[str] = []
 
@@ -493,6 +612,22 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                 f"Execution limit of {max_steps} operations reached", line, column
             )
 
+    def enforce_collection_limit(size: int, node: object) -> None:
+        if size > _MAX_COLLECTION_SIZE:
+            line, column = _location(node)
+            raise TitanRuntimeError(
+                f"collections are limited to {_MAX_COLLECTION_SIZE} items", line, column
+            )
+
+    def evaluate_key(key_node: object) -> object:
+        if isinstance(key_node, Slice):
+            return slice(
+                evaluate(key_node.start) if key_node.start is not None else None,
+                evaluate(key_node.stop) if key_node.stop is not None else None,
+                evaluate(key_node.step) if key_node.step is not None else None,
+            )
+        return evaluate(key_node)
+
     def evaluate(node: object) -> object:
         tick(node)
         if isinstance(node, Number):
@@ -500,9 +635,11 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
         if isinstance(node, String):
             return node.value
         if isinstance(node, SequenceLiteral):
+            enforce_collection_limit(len(node.elements), node)
             values = [evaluate(element) for element in node.elements]
             return values if node.sequence_type == "list" else tuple(values)
         if isinstance(node, MappingLiteral):
+            enforce_collection_limit(len(node.entries), node)
             result: Dict[object, object] = {}
             try:
                 for key_node, value_node in node.entries:
@@ -512,26 +649,52 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                 raise TitanRuntimeError("Dictionary keys must be hashable", line, column) from error
             return result
         if isinstance(node, SetLiteral):
+            enforce_collection_limit(len(node.elements), node)
             try:
                 return {evaluate(element) for element in node.elements}
             except TypeError as error:
                 line, column = _location(node)
                 raise TitanRuntimeError("Set items must be hashable", line, column) from error
         if isinstance(node, Variable):
-            if node.name not in environment:
-                line, column = _location(node)
-                raise TitanRuntimeError(f"Undefined variable {node.name!r}", line, column)
-            return environment[node.name]
+            if node.name in scopes[-1]:
+                return scopes[-1][node.name]
+            if len(scopes) > 1 and node.name in environment:
+                return environment[node.name]
+            line, column = _location(node)
+            raise TitanRuntimeError(f"Undefined variable {node.name!r}", line, column)
         if isinstance(node, Index):
             value = evaluate(node.value)
-            key = evaluate(node.key)
+            key = evaluate_key(node.key)
             try:
                 return value[key]  # type: ignore[index]
-            except (IndexError, KeyError, TypeError) as error:
+            except (IndexError, KeyError, TypeError, ValueError) as error:
                 line, column = _location(node)
                 raise TitanRuntimeError(f"Invalid index: {error}", line, column) from error
         if isinstance(node, FunctionCall):
             arguments = [evaluate(argument) for argument in node.arguments]
+            if node.name in functions:
+                function = functions[node.name]
+                if len(arguments) != len(function.parameters):
+                    line, column = _location(node)
+                    raise TitanRuntimeError(
+                        f"Function {node.name!r} expects {len(function.parameters)} arguments, got {len(arguments)}",
+                        line,
+                        column,
+                    )
+                if call_depth[0] >= 100:
+                    line, column = _location(node)
+                    raise TitanRuntimeError("Function call depth limit of 100 reached", line, column)
+                local_scope = dict(zip(function.parameters, arguments))
+                scopes.append(local_scope)
+                call_depth[0] += 1
+                try:
+                    run(function.body)
+                except _ReturnSignal as returned:
+                    return returned.value
+                finally:
+                    call_depth[0] -= 1
+                    scopes.pop()
+                return None
             if node.name == "print":
                 output.append(" ".join(str(argument) for argument in arguments))
                 return ""
@@ -617,6 +780,60 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
 
             line, column = _location(node)
             raise TitanRuntimeError(f"Unknown or invalid function call {node.name!r}", line, column)
+        if isinstance(node, MethodCall):
+            receiver = evaluate(node.receiver)
+            arguments = [evaluate(argument) for argument in node.arguments]
+            try:
+                if isinstance(receiver, list):
+                    if node.name == "append" and len(arguments) == 1:
+                        if len(receiver) >= _MAX_COLLECTION_SIZE:
+                            raise ValueError(f"collections are limited to {_MAX_COLLECTION_SIZE} items")
+                        receiver.append(arguments[0])
+                        return None
+                    if node.name == "extend" and len(arguments) == 1:
+                        values = _bounded_values(arguments[0])
+                        if len(receiver) + len(values) > _MAX_COLLECTION_SIZE:
+                            raise ValueError(f"collections are limited to {_MAX_COLLECTION_SIZE} items")
+                        receiver.extend(values)
+                        return None
+                    if node.name == "pop" and len(arguments) <= 1:
+                        return receiver.pop(arguments[0]) if arguments else receiver.pop()
+                    if node.name == "remove" and len(arguments) == 1:
+                        receiver.remove(arguments[0])
+                        return None
+                elif isinstance(receiver, set):
+                    if node.name == "add" and len(arguments) == 1:
+                        if arguments[0] not in receiver and len(receiver) >= _MAX_COLLECTION_SIZE:
+                            raise ValueError(f"collections are limited to {_MAX_COLLECTION_SIZE} items")
+                        receiver.add(arguments[0])
+                        return None
+                    if node.name in ("remove", "discard") and len(arguments) == 1:
+                        if node.name == "remove":
+                            receiver.remove(arguments[0])
+                        else:
+                            receiver.discard(arguments[0])
+                        return None
+                elif isinstance(receiver, dict):
+                    if node.name == "get" and len(arguments) in (1, 2):
+                        return receiver.get(arguments[0], arguments[1] if len(arguments) == 2 else None)
+                    if node.name == "pop" and len(arguments) in (1, 2):
+                        return receiver.pop(arguments[0], *arguments[1:])
+                    if node.name == "update" and len(arguments) == 1:
+                        source = arguments[0]
+                        updates = source if isinstance(source, dict) else dict(_bounded_values(source))
+                        if len(receiver.keys() | updates.keys()) > _MAX_COLLECTION_SIZE:
+                            raise ValueError(f"collections are limited to {_MAX_COLLECTION_SIZE} items")
+                        receiver.update(updates)
+                        return None
+            except (IndexError, KeyError, TypeError, ValueError) as error:
+                line, column = _location(node)
+                raise TitanRuntimeError(f"Invalid {node.name}() call: {error}", line, column) from error
+            line, column = _location(node)
+            raise TitanRuntimeError(
+                f"Unknown or invalid method {node.name!r} for {type(receiver).__name__}",
+                line,
+                column,
+            )
         if isinstance(node, Unary):
             value = evaluate(node.operand)
             if not _is_number(value):
@@ -629,8 +846,10 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
             if node.operator == "+" and isinstance(left, str) and isinstance(right, str):
                 return left + right
             if node.operator == "+" and isinstance(left, list) and isinstance(right, list):
+                enforce_collection_limit(len(left) + len(right), node)
                 return left + right
             if node.operator == "+" and isinstance(left, tuple) and isinstance(right, tuple):
+                enforce_collection_limit(len(left) + len(right), node)
                 return left + right
             if node.operator == "*" and isinstance(left, (str, list, tuple)) and isinstance(right, int):
                 result_size = len(left) * max(right, 0)
@@ -664,6 +883,15 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
         if isinstance(node, Comparison):
             left = evaluate(node.left)
             right = evaluate(node.right)
+            if node.operator == "in":
+                if not isinstance(right, (str, list, tuple, range, dict, set, frozenset)):
+                    line, column = _location(node)
+                    raise TitanRuntimeError("The right side of 'in' must be a collection", line, column)
+                try:
+                    return left in right
+                except TypeError as error:
+                    line, column = _location(node)
+                    raise TitanRuntimeError(f"Invalid membership check: {error}", line, column) from error
             if node.operator == "==":
                 return left == right
             if (not _is_number(left) or not _is_number(right)) and not (
@@ -693,16 +921,23 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
         elif isinstance(node, Assignment):
             value = evaluate(node.expression)
             if isinstance(node.target, Variable):
-                environment[node.target.name] = value
+                scopes[-1][node.target.name] = value
             elif isinstance(node.target, Index):
                 container = evaluate(node.target.value)
-                key = evaluate(node.target.key)
+                key = evaluate_key(node.target.key)
                 try:
                     if isinstance(container, (list, dict)):
+                        if isinstance(container, dict) and key not in container and len(container) >= _MAX_COLLECTION_SIZE:
+                            raise ValueError(f"collections are limited to {_MAX_COLLECTION_SIZE} items")
+                        if isinstance(container, list) and isinstance(key, slice):
+                            replacement = _bounded_values(value)
+                            result_size = len(container) - len(container[key]) + len(replacement)
+                            enforce_collection_limit(result_size, node.target)
+                            value = replacement
                         container[key] = value
                     else:
                         raise TypeError("indexed assignment requires a list or dictionary")
-                except (IndexError, KeyError, TypeError) as error:
+                except (IndexError, KeyError, TypeError, ValueError) as error:
                     line, column = _location(node.target)
                     raise TitanRuntimeError(f"Invalid indexed assignment: {error}", line, column) from error
             else:
@@ -710,6 +945,13 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                 raise TitanRuntimeError("Invalid assignment target", line, column)
         elif isinstance(node, ExpressionStatement):
             evaluate(node.expression)
+        elif isinstance(node, FunctionDefinition):
+            functions[node.name] = node
+        elif isinstance(node, ReturnStatement):
+            if len(scopes) == 1:
+                line, column = _location(node)
+                raise TitanRuntimeError("return can only be used inside a function", line, column)
+            raise _ReturnSignal(evaluate(node.expression))
         elif isinstance(node, IfStatement):
             condition = evaluate(node.condition)
             if not isinstance(condition, bool):
@@ -739,6 +981,20 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                     break
                 run(node.body)
                 run(node.step)
+        elif isinstance(node, ForEachStatement):
+            iterable = evaluate(node.iterable)
+            if not isinstance(iterable, (str, list, tuple, range, dict, set, frozenset)):
+                line, column = _location(node)
+                raise TitanRuntimeError("for-in requires an iterable value", line, column)
+            try:
+                values = _bounded_values(iterable)
+            except (TypeError, ValueError) as error:
+                line, column = _location(node)
+                raise TitanRuntimeError(str(error), line, column) from error
+            for value in values:
+                tick(node)
+                scopes[-1][node.name] = value
+                run(node.body)
 
     run(program)
     return environment, steps[0], output

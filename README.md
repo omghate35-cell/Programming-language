@@ -63,4 +63,27 @@ Built-in data types:
 
 Use Python-style literals such as `[1, 2]`, `(1, 2)`, `{"name": "Ada"}`, and `{1, 2}`. Index sequences and mappings with brackets; item assignment is supported for lists and dictionaries. `type(value)` returns the Titan type name. Collection conversions are limited to 10,000 items.
 
+## Data-structure programming
+
+Titan supports collection iteration, membership checks, slicing, common mutable collection methods, and user-defined functions:
+
+```titan
+def sum_items(items) {
+    total = 0
+    for item in items {
+        total = total + item
+    }
+    return total
+}
+
+stack = [2, 4, 6]
+stack.append(8)
+has_four = 4 in stack
+middle = stack[1:3]
+top = stack.pop()
+total = sum_items(stack)
+```
+
+Lists support `append`, `extend`, `pop`, and `remove`; sets support `add`, `remove`, and `discard`; dictionaries support `get`, `pop`, and `update`. `for item in collection` iterates through a sequence or mapping keys. Function parameters and assignments are local; functions can read top-level variables. An explicit `return` requires a value; a function that reaches its end returns `None`. Function calls are limited to 100 nested levels.
+
 Use `#` to start a comment. A program is limited to 10,000 interpreter operations per run.

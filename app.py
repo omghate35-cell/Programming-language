@@ -58,6 +58,22 @@ STARTERS = {
         "missing = None\n"
         "print(type(values), type(profile), type(missing))"
     ),
+    "Data structures · stack and sum": (
+        "def sum_items(items) {\n"
+        "    total = 0\n"
+        "    for item in items {\n"
+        "        total = total + item\n"
+        "    }\n"
+        "    return total\n"
+        "}\n"
+        "stack = [2, 4, 6]\n"
+        "stack.append(8)\n"
+        "has_four = 4 in stack\n"
+        "middle = stack[1:3]\n"
+        "top = stack.pop()\n"
+        "total = sum_items(stack)\n"
+        "print(total, has_four, top)"
+    ),
 }
 
 CHALLENGES = {
@@ -298,11 +314,20 @@ if page == "Playground":
             for (i = 1; i <= 5; i = i + 1) {
                 badge = badge + i
             }
+
+            def sum_items(items) {
+                total = 0
+                for item in items {
+                    total = total + item
+                }
+                return total
+            }
             ```
             Operators: `+ - * /` and `== < > <= >=`. Use `#` for a comment.
             Math functions: `abs`, `min`, `max`, `sqrt`, `pow`, and `round`.
             Strings: double or single quotes; `print`, `len`, `upper`, and `lower`.
             Types: `int`, `float`, `complex`, `str`, `list`, `tuple`, `range`, `dict`, `set`, `frozenset`, `bool`, and `None`.
+            Data structures: `for item in collection`, `item in collection`, slices such as `items[1:4]`, list/set/dict methods, and `def name(args) { ... return value }`.
             """
         )
 
@@ -318,13 +343,14 @@ elif page == "Learn":
         ("05", "Count with for", "A for loop keeps initialization, condition, and update together.", "total = 0\nfor (i = 1; i <= 5; i = i + 1) {\n    total = total + i\n}"),
         ("06", "Strings & output", "Quoted text can be stored, joined with +, transformed, and printed.", 'name = "Titan"\nprint("Hello, " + name)\nlength = len(name)'),
         ("07", "Built-in data types", "Titan includes numbers, strings, booleans, None, and collection values. Index lists and dictionaries to read or update an item.", 'values = [10, 20, 30]\nvalues[1] = 99\nperson = {"name": "Ada"}\nperson["name"] = "Titan"\npoint = (3, 4)\nprint(type(values))'),
+        ("08", "Data structures & functions", "Iterate over collections, slice and update lists, use common list/set/dictionary methods, and write reusable functions.", 'def total(items) {\n    sum = 0\n    for item in items {\n        sum = sum + item\n    }\n    return sum\n}\nvalues = [2, 4, 6]\nvalues.append(8)\nprint(total(values))'),
     ]
     for number, title, copy, code in lessons:
         with st.expander(f"{number}  ·  {title}", expanded=number == "01"):
             text_col, code_col = st.columns([1, 1])
             text_col.write(copy)
             code_col.code(code, language="text")
-    st.info("Titan produces final variable values and print output. User-defined functions are not available yet.")
+    st.info("Titan runs bounded programs with collection operations and user-defined functions. Calls are limited to 100 nested levels.")
 
 else:
     st.markdown('<div class="surface-label">03 / PRACTICE DECK</div>', unsafe_allow_html=True)
