@@ -51,4 +51,16 @@ Built-in string and output functions:
 - `upper(text)`
 - `lower(text)`
 
+Built-in data types:
+
+- Text: `str`, using single- or double-quoted literals
+- Numbers: `int`, `float`, and `complex` (for example, `3j` or `complex(2, 3)`)
+- Sequences: `list`, `tuple`, and `range`
+- Mappings: `dict`
+- Sets: `set` and `frozenset`
+- Boolean: `bool`, with `True` and `False`
+- Null: `None` (its type name is `NoneType`)
+
+Use Python-style literals such as `[1, 2]`, `(1, 2)`, `{"name": "Ada"}`, and `{1, 2}`. Index sequences and mappings with brackets; item assignment is supported for lists and dictionaries. `type(value)` returns the Titan type name. Collection conversions are limited to 10,000 items.
+
 Use `#` to start a comment. A program is limited to 10,000 interpreter operations per run.

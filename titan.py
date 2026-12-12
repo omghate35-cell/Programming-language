@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import math
 import ast
+import itertools
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -12,7 +13,7 @@ from typing import Dict, List, Optional, Tuple, Union
 @dataclass(frozen=True)
 class Token:
     kind: str
-    value: Union[str, int, float]
+    value: Union[str, int, float, complex]
     line: int
     column: int
 
@@ -37,18 +38,28 @@ _TOKEN_RE = re.compile(
     r"(?P<SPACE>[ \t\r\n]+)"
     r"|(?P<STRING>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')"
     r"|(?P<COMMENT>\#[^\r\n]*)"
-    r"|(?P<NUMBER>\d+(?:\.\d+)?)"
+    r"|(?P<NUMBER>\d+(?:\.\d+)?j?)"
     r"|(?P<IDENT>[A-Za-z_][A-Za-z0-9_]*)"
     r"|(?P<COMPARE>==|<=|>=|<|>)"
     r"|(?P<OP>[+\-*/])"
     r"|(?P<ASSIGN>=)"
     r"|(?P<LPAREN>\()|(?P<RPAREN>\))"
     r"|(?P<LBRACE>\{)|(?P<RBRACE>\})"
+    r"|(?P<LBRACKET>\[)|(?P<RBRACKET>\])"
     r"|(?P<COMMA>,)"
+    r"|(?P<COLON>:)"
     r"|(?P<SEMI>;)"
     r"|(?P<MISMATCH>.)"
 )
-_KEYWORDS = {"if": "IF", "else": "ELSE", "while": "WHILE", "for": "FOR"}
+_KEYWORDS = {
+    "if": "IF",
+    "else": "ELSE",
+    "while": "WHILE",
+    "for": "FOR",
+    "True": "TRUE",
+    "False": "FALSE",
+    "None": "NONE",
+}
 
 
 def tokenize(source: str) -> List[Token]:
@@ -67,7 +78,10 @@ def tokenize(source: str) -> List[Token]:
                 kind = _KEYWORDS[value]
             elif kind == "NUMBER":
                 kind = "NUMBER"
-                value = float(value) if "." in value else int(value)
+                if value.endswith("j"):
+                    value = complex(value[:-1] + "j")
+                else:
+                    value = float(value) if "." in value else int(value)
             elif kind == "STRING":
                 value = ast.literal_eval(str(value))
             tokens.append(Token(kind or "", value, token_line, token_column))
@@ -84,13 +98,32 @@ def tokenize(source: str) -> List[Token]:
 
 @dataclass
 class Number:
-    value: Union[int, float]
+    value: Union[int, float, complex, bool, None]
     token: Token
 
 
 @dataclass
 class String:
     value: str
+    token: Token
+
+
+@dataclass
+class SequenceLiteral:
+    elements: List[object]
+    sequence_type: str
+    token: Token
+
+
+@dataclass
+class MappingLiteral:
+    entries: List[Tuple[object, object]]
+    token: Token
+
+
+@dataclass
+class SetLiteral:
+    elements: List[object]
     token: Token
 
 
@@ -104,6 +137,13 @@ class Variable:
 class FunctionCall:
     name: str
     arguments: List[object]
+    token: Token
+
+
+@dataclass
+class Index:
+    value: object
+    key: object
     token: Token
 
 
@@ -132,7 +172,7 @@ class Comparison:
 
 @dataclass
 class Assignment:
-    name: str
+    target: object
     expression: object
     token: Token
 
@@ -262,8 +302,13 @@ class Parser:
 
     def assignment(self) -> Assignment:
         name = self.expect("IDENT")
+        target: object = Variable(str(name.value), name)
+        while self.accept("LBRACKET"):
+            key = self.expression()
+            self.expect("RBRACKET")
+            target = Index(target, key, name)
         self.expect("ASSIGN")
-        return Assignment(str(name.value), self.expression(), name)
+        return Assignment(target, self.expression(), name)
 
     def expression(self) -> object:
         left = self.additive()
@@ -296,10 +341,40 @@ class Parser:
         token = self.peek()
         if token.kind == "NUMBER":
             self.position += 1
-            return Number(token.value, token)  # type: ignore[arg-type]
+            return Number(token.value, token)
         if token.kind == "STRING":
             self.position += 1
             return String(str(token.value), token)
+        if token.kind in ("TRUE", "FALSE", "NONE"):
+            self.position += 1
+            value = {"TRUE": True, "FALSE": False, "NONE": None}[token.kind]
+            return Number(value, token)
+        if token.kind == "LBRACKET":
+            self.position += 1
+            elements = self.expression_list("RBRACKET")
+            return SequenceLiteral(elements, "list", token)
+        if token.kind == "LBRACE":
+            self.position += 1
+            if self.accept("RBRACE"):
+                return MappingLiteral([], token)
+            first = self.expression()
+            if self.accept("COLON"):
+                entries = [(first, self.expression())]
+                while self.accept("COMMA"):
+                    if self.peek().kind == "RBRACE":
+                        break
+                    key = self.expression()
+                    self.expect("COLON")
+                    entries.append((key, self.expression()))
+                self.expect("RBRACE")
+                return MappingLiteral(entries, token)
+            elements = [first]
+            while self.accept("COMMA"):
+                if self.peek().kind == "RBRACE":
+                    break
+                elements.append(self.expression())
+            self.expect("RBRACE")
+            return SetLiteral(elements, token)
         if token.kind == "IDENT":
             self.position += 1
             if self.accept("LPAREN"):
@@ -307,16 +382,51 @@ class Parser:
                 if self.peek().kind != "RPAREN":
                     arguments.append(self.expression())
                     while self.accept("COMMA"):
+                        if self.peek().kind == "RPAREN":
+                            break
                         arguments.append(self.expression())
                 self.expect("RPAREN")
-                return FunctionCall(str(token.value), arguments, token)
-            return Variable(str(token.value), token)
+                return self.postfix(FunctionCall(str(token.value), arguments, token), token)
+            return self.postfix(Variable(str(token.value), token), token)
         if self.accept("LPAREN"):
+            if self.accept("RPAREN"):
+                return SequenceLiteral([], "tuple", token)
             node = self.expression()
+            if self.accept("COMMA"):
+                elements = [node]
+                while self.peek().kind != "RPAREN":
+                    elements.append(self.expression())
+                    if not self.accept("COMMA"):
+                        break
+                self.expect("RPAREN")
+                return self.postfix(SequenceLiteral(elements, "tuple", token), token)
             self.expect("RPAREN")
-            return node
+            return self.postfix(node, token)
         actual = "end of input" if token.kind == "EOF" else repr(token.value)
-        raise TitanSyntaxError(f"Expected a number, variable, or parenthesized expression; found {actual}", token.line, token.column)
+        raise TitanSyntaxError(
+            f"Expected a value or parenthesized expression; found {actual}",
+            token.line,
+            token.column,
+        )
+
+    def expression_list(self, closing: str) -> List[object]:
+        elements: List[object] = []
+        if self.accept(closing):
+            return elements
+        elements.append(self.expression())
+        while self.accept("COMMA"):
+            if self.peek().kind == closing:
+                break
+            elements.append(self.expression())
+        self.expect(closing)
+        return elements
+
+    def postfix(self, node: object, token: Token) -> object:
+        while self.accept("LBRACKET"):
+            key = self.expression()
+            self.expect("RBRACKET")
+            node = Index(node, key, token)
+        return node
 
 
 def _location(node: object) -> Tuple[int, int]:
@@ -325,7 +435,49 @@ def _location(node: object) -> Tuple[int, int]:
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float, complex)) and not isinstance(value, bool)
+
+
+_MAX_COLLECTION_SIZE = 10000
+
+
+def _type_name(value: object) -> str:
+    if value is None:
+        return "NoneType"
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, complex):
+        return "complex"
+    if isinstance(value, str):
+        return "str"
+    if isinstance(value, list):
+        return "list"
+    if isinstance(value, tuple):
+        return "tuple"
+    if isinstance(value, range):
+        return "range"
+    if isinstance(value, dict):
+        return "dict"
+    if isinstance(value, set):
+        return "set"
+    if isinstance(value, frozenset):
+        return "frozenset"
+    raise TypeError("unsupported value type")
+
+
+def _bounded_values(value: object) -> List[object]:
+    try:
+        iterator = iter(value)  # type: ignore[arg-type]
+    except TypeError as error:
+        raise TypeError("value is not iterable") from error
+    values = list(itertools.islice(iterator, _MAX_COLLECTION_SIZE + 1))
+    if len(values) > _MAX_COLLECTION_SIZE:
+        raise ValueError(f"collections are limited to {_MAX_COLLECTION_SIZE} items")
+    return values
 
 
 def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], int, List[str]]:
@@ -347,22 +499,94 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
             return node.value
         if isinstance(node, String):
             return node.value
+        if isinstance(node, SequenceLiteral):
+            values = [evaluate(element) for element in node.elements]
+            return values if node.sequence_type == "list" else tuple(values)
+        if isinstance(node, MappingLiteral):
+            result: Dict[object, object] = {}
+            try:
+                for key_node, value_node in node.entries:
+                    result[evaluate(key_node)] = evaluate(value_node)
+            except TypeError as error:
+                line, column = _location(node)
+                raise TitanRuntimeError("Dictionary keys must be hashable", line, column) from error
+            return result
+        if isinstance(node, SetLiteral):
+            try:
+                return {evaluate(element) for element in node.elements}
+            except TypeError as error:
+                line, column = _location(node)
+                raise TitanRuntimeError("Set items must be hashable", line, column) from error
         if isinstance(node, Variable):
             if node.name not in environment:
                 line, column = _location(node)
                 raise TitanRuntimeError(f"Undefined variable {node.name!r}", line, column)
             return environment[node.name]
+        if isinstance(node, Index):
+            value = evaluate(node.value)
+            key = evaluate(node.key)
+            try:
+                return value[key]  # type: ignore[index]
+            except (IndexError, KeyError, TypeError) as error:
+                line, column = _location(node)
+                raise TitanRuntimeError(f"Invalid index: {error}", line, column) from error
         if isinstance(node, FunctionCall):
             arguments = [evaluate(argument) for argument in node.arguments]
             if node.name == "print":
-                output.append("".join(str(argument) for argument in arguments))
+                output.append(" ".join(str(argument) for argument in arguments))
                 return ""
-            if node.name == "len" and len(arguments) == 1 and isinstance(arguments[0], str):
-                return len(arguments[0])
+            if node.name == "type" and len(arguments) == 1:
+                return _type_name(arguments[0])
+            if node.name == "len" and len(arguments) == 1:
+                try:
+                    return len(arguments[0])  # type: ignore[arg-type]
+                except (TypeError, OverflowError) as error:
+                    line, column = _location(node)
+                    raise TitanRuntimeError(f"len() failed: {error}", line, column) from error
             if node.name == "upper" and len(arguments) == 1 and isinstance(arguments[0], str):
                 return arguments[0].upper()
             if node.name == "lower" and len(arguments) == 1 and isinstance(arguments[0], str):
                 return arguments[0].lower()
+            try:
+                if node.name == "str" and len(arguments) <= 1:
+                    return str(arguments[0]) if arguments else ""
+                if node.name == "bool" and len(arguments) <= 1:
+                    return bool(arguments[0]) if arguments else False
+                if node.name == "int" and len(arguments) <= 1:
+                    return int(arguments[0]) if arguments else 0
+                if node.name == "float" and len(arguments) <= 1:
+                    return float(arguments[0]) if arguments else 0.0
+                if node.name == "complex" and len(arguments) <= 2:
+                    return complex(*arguments)
+                if node.name in ("list", "tuple", "set", "frozenset") and len(arguments) <= 1:
+                    values = _bounded_values(arguments[0]) if arguments else []
+                    if node.name == "list":
+                        return values
+                    if node.name == "tuple":
+                        return tuple(values)
+                    if node.name == "set":
+                        return set(values)
+                    return frozenset(values)
+                if node.name == "dict" and len(arguments) <= 1:
+                    if not arguments:
+                        return {}
+                    source = arguments[0]
+                    if isinstance(source, dict):
+                        return source.copy()
+                    result = {}
+                    for pair in _bounded_values(source):
+                        pair_values = _bounded_values(pair)
+                        if len(pair_values) != 2:
+                            raise ValueError("dict() items must have exactly two values")
+                        result[pair_values[0]] = pair_values[1]
+                    return result
+                if node.name == "range" and len(arguments) in (1, 2, 3):
+                    if any(not isinstance(argument, int) or isinstance(argument, bool) for argument in arguments):
+                        raise TypeError("range() arguments must be integers")
+                    return range(*arguments)
+            except (TypeError, ValueError, OverflowError) as error:
+                line, column = _location(node)
+                raise TitanRuntimeError(str(error), line, column) from error
             if any(not _is_number(argument) for argument in arguments):
                 line, column = _location(node)
                 raise TitanRuntimeError("Built-in functions need number arguments", line, column)
@@ -375,6 +599,8 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                 if node.name == "max" and len(arguments) >= 2:
                     return max(arguments)
                 if node.name == "sqrt" and len(arguments) == 1:
+                    if isinstance(arguments[0], complex):
+                        return complex(arguments[0]) ** 0.5
                     if arguments[0] < 0:
                         raise ValueError("square root of a negative number")
                     return math.sqrt(arguments[0])
@@ -385,7 +611,7 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                     return result
                 if node.name == "round" and len(arguments) == 1:
                     return round(arguments[0])
-            except (ValueError, OverflowError) as error:
+            except (TypeError, ValueError, OverflowError) as error:
                 line, column = _location(node)
                 raise TitanRuntimeError(str(error), line, column) from error
 
@@ -402,6 +628,26 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
             right = evaluate(node.right)
             if node.operator == "+" and isinstance(left, str) and isinstance(right, str):
                 return left + right
+            if node.operator == "+" and isinstance(left, list) and isinstance(right, list):
+                return left + right
+            if node.operator == "+" and isinstance(left, tuple) and isinstance(right, tuple):
+                return left + right
+            if node.operator == "*" and isinstance(left, (str, list, tuple)) and isinstance(right, int):
+                result_size = len(left) * max(right, 0)
+                if result_size > _MAX_COLLECTION_SIZE:
+                    line, column = _location(node)
+                    raise TitanRuntimeError(
+                        f"collections are limited to {_MAX_COLLECTION_SIZE} items", line, column
+                    )
+                return left * right
+            if node.operator == "*" and isinstance(right, (str, list, tuple)) and isinstance(left, int):
+                result_size = len(right) * max(left, 0)
+                if result_size > _MAX_COLLECTION_SIZE:
+                    line, column = _location(node)
+                    raise TitanRuntimeError(
+                        f"collections are limited to {_MAX_COLLECTION_SIZE} items", line, column
+                    )
+                return right * left
             if not _is_number(left) or not _is_number(right):
                 line, column = _location(node)
                 raise TitanRuntimeError("Arithmetic operators need numbers", line, column)
@@ -418,20 +664,24 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
         if isinstance(node, Comparison):
             left = evaluate(node.left)
             right = evaluate(node.right)
-            if node.operator == "==" and isinstance(left, str) and isinstance(right, str):
-                return left == right
-            if not _is_number(left) or not _is_number(right):
-                line, column = _location(node)
-                raise TitanRuntimeError("Comparisons need numbers", line, column)
             if node.operator == "==":
                 return left == right
-            if node.operator == "<":
-                return left < right
-            if node.operator == ">":
-                return left > right
-            if node.operator == "<=":
-                return left <= right
-            return left >= right
+            if (not _is_number(left) or not _is_number(right)) and not (
+                isinstance(left, str) and isinstance(right, str)
+            ):
+                line, column = _location(node)
+                raise TitanRuntimeError("Ordered comparisons need two numbers or two strings", line, column)
+            try:
+                if node.operator == "<":
+                    return left < right
+                if node.operator == ">":
+                    return left > right
+                if node.operator == "<=":
+                    return left <= right
+                return left >= right
+            except TypeError as error:
+                line, column = _location(node)
+                raise TitanRuntimeError(str(error), line, column) from error
         line, column = _location(node)
         raise TitanRuntimeError("Unsupported expression", line, column)
 
@@ -441,7 +691,23 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
             for statement in node.statements:
                 run(statement)
         elif isinstance(node, Assignment):
-            environment[node.name] = evaluate(node.expression)
+            value = evaluate(node.expression)
+            if isinstance(node.target, Variable):
+                environment[node.target.name] = value
+            elif isinstance(node.target, Index):
+                container = evaluate(node.target.value)
+                key = evaluate(node.target.key)
+                try:
+                    if isinstance(container, (list, dict)):
+                        container[key] = value
+                    else:
+                        raise TypeError("indexed assignment requires a list or dictionary")
+                except (IndexError, KeyError, TypeError) as error:
+                    line, column = _location(node.target)
+                    raise TitanRuntimeError(f"Invalid indexed assignment: {error}", line, column) from error
+            else:
+                line, column = _location(node)
+                raise TitanRuntimeError("Invalid assignment target", line, column)
         elif isinstance(node, ExpressionStatement):
             evaluate(node.expression)
         elif isinstance(node, IfStatement):

@@ -46,6 +46,18 @@ STARTERS = {
         'greeting = "Hello, " + name\n'
         "print(greeting)"
     ),
+    "Data types · collections": (
+        'name = "Titan"\n'
+        "values = [1, 2, 3]\n"
+        "values[1] = 99\n"
+        'profile = {"name": name}\n'
+        'profile["name"] = "TITAN"\n'
+        "point = (3, 4)\n"
+        "steps = range(3)\n"
+        "flags = {True, False}\n"
+        "missing = None\n"
+        "print(type(values), type(profile), type(missing))"
+    ),
 }
 
 CHALLENGES = {
@@ -253,7 +265,7 @@ if page == "Playground":
                 st.code("\n".join(result["output"]))
             if env:
                 st.markdown('<div class="surface-label">FINAL VARIABLE STATE</div>', unsafe_allow_html=True)
-                st.json(env)
+                st.code("\n".join(f"{name} = {value!r}" for name, value in env.items()))
             else:
                 st.info("This program ran without assigning any variables.")
             with st.expander("Inspect lexer output", expanded=False):
@@ -290,6 +302,7 @@ if page == "Playground":
             Operators: `+ - * /` and `== < > <= >=`. Use `#` for a comment.
             Math functions: `abs`, `min`, `max`, `sqrt`, `pow`, and `round`.
             Strings: double or single quotes; `print`, `len`, `upper`, and `lower`.
+            Types: `int`, `float`, `complex`, `str`, `list`, `tuple`, `range`, `dict`, `set`, `frozenset`, `bool`, and `None`.
             """
         )
 
@@ -304,6 +317,7 @@ elif page == "Learn":
         ("04", "Repeat with a loop", "A while loop repeats as long as its condition stays true. Update the counter inside the block.", "i = 1\nwhile (i <= 3) {\n    total = i\n    i = i + 1\n}"),
         ("05", "Count with for", "A for loop keeps initialization, condition, and update together.", "total = 0\nfor (i = 1; i <= 5; i = i + 1) {\n    total = total + i\n}"),
         ("06", "Strings & output", "Quoted text can be stored, joined with +, transformed, and printed.", 'name = "Titan"\nprint("Hello, " + name)\nlength = len(name)'),
+        ("07", "Built-in data types", "Titan includes numbers, strings, booleans, None, and collection values. Index lists and dictionaries to read or update an item.", 'values = [10, 20, 30]\nvalues[1] = 99\nperson = {"name": "Ada"}\nperson["name"] = "Titan"\npoint = (3, 4)\nprint(type(values))'),
     ]
     for number, title, copy, code in lessons:
         with st.expander(f"{number}  ·  {title}", expanded=number == "01"):

@@ -83,6 +83,80 @@ if (total == 15) {
         self.assertEqual(environment["lower_name"], "titan")
         self.assertEqual(output, ["Hello, Titan"])
 
+    def test_builtin_types_literals_constructors_and_index_updates(self):
+        source = (
+            'text = str(42)\n'
+            'integer = int("12")\n'
+            'decimal = float("2.5")\n'
+            'imaginary = 2 + 3j\n'
+            'complex_value = complex(4, 5)\n'
+            'items = [1, 2, 3]\n'
+            'items[1] = 8\n'
+            'pair = (4, 5)\n'
+            'made_list = list(pair)\n'
+            'made_tuple = tuple(items)\n'
+            'numbers = range(2, 8, 2)\n'
+            'record = {"name": "Ada", "scores": [10, 20]}\n'
+            'record["scores"][0] = 99\n'
+            'tags = {1, 2, 2}\n'
+            'made_dict = dict([("answer", 42)])\n'
+            'made_set = set([1, 1, 2])\n'
+            'fixed = frozenset([3, 4])\n'
+            'truth = bool(1)\n'
+            'nothing = None\n'
+            'kind = type(nothing)\n'
+            'types = (type(text), type(integer), type(decimal), type(imaginary), '
+            'type(items), type(pair), type(numbers), type(record), type(tags), '
+            'type(fixed), type(truth), kind)\n'
+            'empty_text = str()\n'
+            'zero = int()\n'
+            'zero_decimal = float()\n'
+            'zero_complex = complex()\n'
+            'print(text, integer, decimal, imaginary)\n'
+        )
+        _, environment, _, output = run_program(source)
+        self.assertEqual(environment["text"], "42")
+        self.assertEqual(environment["integer"], 12)
+        self.assertEqual(environment["decimal"], 2.5)
+        self.assertEqual(environment["imaginary"], complex(2, 3))
+        self.assertEqual(environment["complex_value"], complex(4, 5))
+        self.assertEqual(environment["items"], [1, 8, 3])
+        self.assertEqual(environment["pair"], (4, 5))
+        self.assertEqual(environment["made_list"], [4, 5])
+        self.assertEqual(environment["made_tuple"], (1, 8, 3))
+        self.assertEqual(environment["numbers"], range(2, 8, 2))
+        self.assertEqual(environment["numbers"][1], 4)
+        self.assertEqual(environment["record"], {"name": "Ada", "scores": [99, 20]})
+        self.assertEqual(environment["tags"], {1, 2})
+        self.assertEqual(environment["made_dict"], {"answer": 42})
+        self.assertEqual(environment["made_set"], {1, 2})
+        self.assertEqual(environment["fixed"], frozenset({3, 4}))
+        self.assertIs(environment["truth"], True)
+        self.assertIsNone(environment["nothing"])
+        self.assertEqual(environment["kind"], "NoneType")
+        self.assertEqual(
+            environment["types"],
+            (
+                "str", "int", "float", "complex", "list", "tuple",
+                "range", "dict", "set", "frozenset", "bool", "NoneType",
+            ),
+        )
+        self.assertEqual(environment["empty_text"], "")
+        self.assertEqual(environment["zero"], 0)
+        self.assertEqual(environment["zero_decimal"], 0.0)
+        self.assertEqual(environment["zero_complex"], 0j)
+        self.assertEqual(output, ["42 12 2.5 (2+3j)"])
+
+    def test_collections_reject_immutable_index_updates_and_unhashable_keys(self):
+        with self.assertRaisesRegex(TitanRuntimeError, "indexed assignment requires a list or dictionary"):
+            run_program('pair = (1, 2)\npair[0] = 3')
+        with self.assertRaisesRegex(TitanRuntimeError, "Dictionary keys must be hashable"):
+            run_program('bad = {[1]: "value"}')
+
+    def test_collection_size_limit_is_applied_before_repetition(self):
+        with self.assertRaisesRegex(TitanRuntimeError, "collections are limited"):
+            run_program('items = [0] * 1000000000')
+
 
 if __name__ == "__main__":
     unittest.main()
