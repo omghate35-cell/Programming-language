@@ -1,6 +1,6 @@
 import unittest
 
-from titan import TitanRuntimeError, TitanSyntaxError, run_program
+from titan import TitanIndentationError, TitanRuntimeError, TitanSyntaxError, run_program
 
 
 class TitanProgramTests(unittest.TestCase):
@@ -11,14 +11,12 @@ class TitanProgramTests(unittest.TestCase):
     def test_for_loop_and_conditional(self):
         source = """
 total = 0
-for (i = 1; i <= 5; i = i + 1) {
+for i in range(1, 6):
     total = total + i
-}
-if (total == 15) {
+if total == 15:
     badge = 1
-} else {
+else:
     badge = 0
-}
 """
         _, environment, _, _ = run_program(source)
         self.assertEqual(environment["total"], 15)
@@ -28,22 +26,41 @@ if (total == 15) {
         with self.assertRaisesRegex(TitanRuntimeError, "Undefined variable 'missing'.*line 1"):
             run_program("answer = missing + 1")
 
-    def test_unclosed_block_is_a_syntax_error(self):
+    def test_missing_indented_block_is_an_indentation_error(self):
+        with self.assertRaises(TitanIndentationError):
+            run_program("if 1 < 2:\n")
+
+    def test_inconsistent_indentation_has_source_location(self):
+        with self.assertRaisesRegex(TitanIndentationError, "Unindent does not match.*line 3"):
+            run_program("if True:\n    answer = 1\n  answer = 2")
+
+    def test_unexpected_indentation_is_an_error(self):
+        with self.assertRaisesRegex(TitanIndentationError, "Unexpected indentation"):
+            run_program("answer = 1\n    other = 2")
+
+    def test_tabs_are_rejected_for_indentation(self):
+        with self.assertRaisesRegex(TitanIndentationError, "Tabs are not allowed"):
+            run_program("if True:\n\tanswer = 1")
+
+    def test_incorrect_block_indent_width_is_an_error(self):
+        with self.assertRaisesRegex(TitanIndentationError, "exactly four spaces"):
+            run_program("if True:\n     answer = 1")
+
+    def test_block_header_requires_colon(self):
         with self.assertRaises(TitanSyntaxError):
-            run_program("if (1 < 2) { result = 1")
+            run_program("if True\n    answer = 1")
 
     def test_infinite_loop_stops_at_operation_limit(self):
         with self.assertRaisesRegex(TitanRuntimeError, "Execution limit"):
-            run_program("i = 1\nwhile (i > 0) { i = i + 1 }", max_steps=30)
+            run_program("i = 1\nwhile i > 0:\n    i = i + 1", max_steps=30)
 
     def test_unary_operator_and_nested_conditional(self):
         _, environment, _, _ = run_program(
             "x = -(3 + 2)\n"
-            "if (2 > 1) {\n"
+            "if 2 > 1:\n"
             "    result = x + 10\n"
-            "} else {\n"
-            "    result = 0\n"
-            "}"
+            "else:\n"
+            "    result = 0"
         )
         self.assertEqual(environment, {"x": -5, "result": 5})
 
@@ -167,9 +184,9 @@ if (total == 15) {
             "has_twenty = 20 in values\n"
             "has_missing = 99 in values\n"
             "total = 0\n"
-            "for value in values {\n"
+            "for value in values:\n"
             "    total = total + value\n"
-            "}\n"
+            "    \n"
             "last = values.pop()\n"
             "values.remove(30)\n"
             "tags = {\"stack\"}\n"
@@ -199,22 +216,18 @@ if (total == 15) {
     def test_user_functions_return_values_and_keep_local_variables(self):
         source = (
             "base = 10\n"
-            "def factorial(n) {\n"
-            "    if (n <= 1) {\n"
+            "def factorial(n):\n"
+            "    if n <= 1:\n"
             "        return 1\n"
-            "    }\n"
             "    product = n * factorial(n - 1)\n"
             "    return product\n"
-            "}\n"
             "result = factorial(6)\n"
-            "def add_base(value) {\n"
+            "def add_base(value):\n"
             "    local = value + base\n"
             "    return local\n"
-            "}\n"
             "with_base = add_base(5)\n"
-            "def no_result() {\n"
+            "def no_result():\n"
             "    temporary = 1\n"
-            "}\n"
             "no_result_value = no_result()\n"
         )
         _, environment, _, _ = run_program(source)
@@ -223,33 +236,41 @@ if (total == 15) {
             {"base": 10, "result": 720, "with_base": 15, "no_result_value": None},
         )
 
-    def test_foreach_loop_accepts_parenthesized_header(self):
+    def test_for_in_loop_iterates_over_a_snapshot(self):
         _, environment, _, _ = run_program(
             "values = [2, 3, 4]\n"
             "sum = 0\n"
-            "for (value in values) {\n"
+            "for value in values:\n"
             "    sum = sum + value\n"
-            "}\n"
+            "\n"
             "growing = [1]\n"
-            "for value in growing {\n"
+            "for value in growing:\n"
             "    growing.append(value + 1)\n"
-            "}"
+            ""
         )
         self.assertEqual(environment["sum"], 9)
         self.assertEqual(environment["growing"], [1, 2])
+
+    def test_parenthesized_counter_loop_accepts_colon_suite(self):
+        _, environment, _, _ = run_program(
+            "total = 0\n"
+            "for (i = 1; i <= 3; i = i + 1):\n"
+            "    total = total + i\n"
+        )
+        self.assertEqual(environment["total"], 6)
 
     def test_return_outside_function_is_a_runtime_error(self):
         with self.assertRaisesRegex(TitanRuntimeError, "return can only be used inside a function"):
             run_program("return 1")
 
     def test_function_recursion_is_bounded(self):
-        source = "def recurse() {\n    return recurse()\n}\nanswer = recurse()"
+        source = "def recurse():\n    return recurse()\nanswer = recurse()"
         with self.assertRaisesRegex(TitanRuntimeError, "Function call depth limit"):
             run_program(source)
 
     def test_foreach_loop_counts_toward_execution_limit(self):
         with self.assertRaisesRegex(TitanRuntimeError, "Execution limit"):
-            run_program("for item in range(100) {\n}\n", max_steps=20)
+            run_program("for item in range(100):\n    item = item\n", max_steps=20)
 
 
 if __name__ == "__main__":

@@ -30,6 +30,13 @@ class TitanSyntaxError(TitanError):
     """A source-level syntax error."""
 
 
+class TitanIndentationError(TitanSyntaxError):
+    """An inconsistent or unexpected indentation error."""
+
+    def __init__(self, message: str, line: int, column: int) -> None:
+        super().__init__(f"IndentationError: {message}", line, column)
+
+
 class TitanRuntimeError(TitanError):
     """An error raised while evaluating a valid Titan program."""
 
@@ -68,35 +75,75 @@ _KEYWORDS = {
 
 def tokenize(source: str) -> List[Token]:
     tokens: List[Token] = []
-    line = 1
-    column = 1
-    for match in _TOKEN_RE.finditer(source):
-        kind = match.lastgroup
-        value = match.group()
-        token_line, token_column = line, column
+    indent_stack = [0]
+    bracket_depth = 0
+    for line_number, raw_line in enumerate(source.splitlines(), start=1):
+        line = raw_line.rstrip("\r")
+        indentation = len(line) - len(line.lstrip(" \t"))
+        prefix = line[:indentation]
+        content = line[indentation:]
+        if not content or content.startswith("#"):
+            continue
+        if "\t" in prefix:
+            raise TitanIndentationError("Tabs are not allowed for indentation; use spaces", line_number, 1)
 
-        if kind == "MISMATCH":
-            raise TitanSyntaxError(f"Unexpected character {value!r}", line, column)
-        if kind not in ("SPACE", "COMMENT"):
+        if bracket_depth == 0:
+            if indentation > indent_stack[-1]:
+                if indentation != indent_stack[-1] + 4:
+                    raise TitanIndentationError(
+                        "A new block must be indented by exactly four spaces",
+                        line_number,
+                        indent_stack[-1] + 1,
+                    )
+                indent_stack.append(indentation)
+                tokens.append(Token("INDENT", indentation, line_number, 1))
+            elif indentation < indent_stack[-1]:
+                while len(indent_stack) > 1 and indentation < indent_stack[-1]:
+                    indent_stack.pop()
+                    tokens.append(Token("DEDENT", indentation, line_number, indentation + 1))
+                if indentation != indent_stack[-1]:
+                    raise TitanIndentationError(
+                        "Unindent does not match any outer indentation level",
+                        line_number,
+                        indentation + 1,
+                    )
+
+        line_has_code = False
+        for match in _TOKEN_RE.finditer(content):
+            kind = match.lastgroup
+            value = match.group()
+            token_line = line_number
+            token_column = indentation + match.start() + 1
+
+            if kind == "MISMATCH":
+                raise TitanSyntaxError(f"Unexpected character {value!r}", token_line, token_column)
+            if kind in ("SPACE", "COMMENT"):
+                continue
             if kind == "IDENT" and value in _KEYWORDS:
                 kind = _KEYWORDS[value]
             elif kind == "NUMBER":
-                kind = "NUMBER"
                 if value.endswith("j"):
                     value = complex(value[:-1] + "j")
                 else:
                     value = float(value) if "." in value else int(value)
             elif kind == "STRING":
-                value = ast.literal_eval(str(value))
+                value = ast.literal_eval(value)
             tokens.append(Token(kind or "", value, token_line, token_column))
+            line_has_code = True
+            if kind in ("LPAREN", "LBRACKET", "LBRACE"):
+                bracket_depth += 1
+            elif kind in ("RPAREN", "RBRACKET", "RBRACE"):
+                bracket_depth -= 1
 
-        if "\n" in match.group():
-            line += match.group().count("\n")
-            column = len(match.group().rsplit("\n", 1)[-1]) + 1
-        else:
-            column += len(match.group())
+        if line_has_code and bracket_depth == 0:
+            tokens.append(Token("NEWLINE", "\n", line_number, len(line) + 1))
 
-    tokens.append(Token("EOF", "", line, column))
+    eof_line = len(source.splitlines()) + 1
+    tokens.append(Token("NEWLINE", "\n", eof_line, 1))
+    while len(indent_stack) > 1:
+        indent_stack.pop()
+        tokens.append(Token("DEDENT", 0, eof_line, 1))
+    tokens.append(Token("EOF", "", eof_line, 1))
     return tokens
 
 
@@ -287,15 +334,18 @@ class Parser:
     def parse(self) -> Block:
         statements: List[object] = []
         start = self.peek()
-        while self.peek().kind != "EOF":
+        while self.peek().kind not in ("EOF",):
+            if self.accept("NEWLINE"):
+                continue
+            if self.peek().kind in ("INDENT", "DEDENT"):
+                token = self.peek()
+                raise TitanIndentationError("Unexpected indentation", token.line, token.column)
             statements.append(self.statement())
         return Block(statements, start)
 
     def statement(self) -> object:
         token = self.peek()
-        if token.kind == "LBRACE":
-            statement = self.block()
-        elif token.kind == "IF":
+        if token.kind == "IF":
             statement = self.if_statement()
         elif token.kind == "WHILE":
             statement = self.while_statement()
@@ -305,13 +355,25 @@ class Parser:
             statement = self.function_definition()
         elif token.kind == "RETURN":
             return_token = self.expect("RETURN")
-            statement = ReturnStatement(self.expression(), return_token)
-            self.accept("SEMI")
+            expression = (
+                Number(None, return_token)
+                if self.peek().kind in ("NEWLINE", "DEDENT", "EOF")
+                else self.expression()
+            )
+            statement = ReturnStatement(expression, return_token)
+            self.line_end()
+        elif token.kind == "INDENT":
+            raise TitanIndentationError("Unexpected indentation", token.line, token.column)
+        elif token.kind == "DEDENT":
+            raise TitanIndentationError("Unexpected dedent", token.line, token.column)
         elif token.kind == "IDENT":
             statement = self.identifier_statement()
         else:
-            statement = self.assignment()
-            self.accept("SEMI")
+            raise TitanSyntaxError(
+                f"Expected a statement, found {token.value!r}",
+                token.line,
+                token.column,
+            )
         return statement
 
     def identifier_statement(self) -> object:
@@ -321,44 +383,57 @@ class Parser:
         target = self.postfix(Variable(str(token.value), token), token)
         if isinstance(target, (Variable, Index)) and self.accept("ASSIGN"):
             statement = Assignment(target, self.expression(), token)
-            self.accept("SEMI")
+            self.line_end()
             return statement
 
         self.position = start
         if self.tokens[self.position + 1].kind in ("LPAREN", "DOT", "LBRACKET"):
             statement = ExpressionStatement(self.expression(), token)
-            self.accept("SEMI")
+            self.line_end()
             return statement
         statement = self.assignment()
-        self.accept("SEMI")
+        self.line_end()
         return statement
 
-    def block(self) -> Block:
-        opening = self.expect("LBRACE")
-        statements: List[object] = []
-        while self.peek().kind not in ("RBRACE", "EOF"):
-            statements.append(self.statement())
-        self.expect("RBRACE")
+    def line_end(self) -> None:
         self.accept("SEMI")
+        if not self.accept("NEWLINE") and self.peek().kind not in ("DEDENT", "EOF"):
+            token = self.peek()
+            raise TitanSyntaxError("Expected the end of the line", token.line, token.column)
+
+    def suite(self) -> Block:
+        self.expect("COLON")
+        self.expect("NEWLINE")
+        opening = self.accept("INDENT")
+        if opening is None:
+            token = self.peek()
+            raise TitanIndentationError("Expected an indented block after ':'", token.line, token.column)
+        statements: List[object] = []
+        while self.peek().kind not in ("DEDENT", "EOF"):
+            if self.accept("NEWLINE"):
+                continue
+            statements.append(self.statement())
+        if self.peek().kind == "EOF":
+            token = self.peek()
+            raise TitanIndentationError("Expected an indented block to end before end of input", token.line, token.column)
+        self.expect("DEDENT")
+        if not statements:
+            raise TitanIndentationError("A block cannot be empty", opening.line, opening.column)
         return Block(statements, opening)
 
     def if_statement(self) -> IfStatement:
         token = self.expect("IF")
-        self.expect("LPAREN")
         condition = self.expression()
-        self.expect("RPAREN")
-        then_branch = self.statement()
+        then_branch = self.suite()
         else_branch = None
         if self.accept("ELSE"):
-            else_branch = self.statement()
+            else_branch = self.suite()
         return IfStatement(condition, then_branch, else_branch, token)
 
     def while_statement(self) -> WhileStatement:
         token = self.expect("WHILE")
-        self.expect("LPAREN")
         condition = self.expression()
-        self.expect("RPAREN")
-        return WhileStatement(condition, self.statement(), token)
+        return WhileStatement(condition, self.suite(), token)
 
     def for_statement(self) -> Union[ForStatement, ForEachStatement]:
         token = self.expect("FOR")
@@ -369,17 +444,17 @@ class Parser:
             iterable = self.expression()
             if parenthesized:
                 self.expect("RPAREN")
-            return ForEachStatement(str(name.value), iterable, self.statement(), token)
+            return ForEachStatement(str(name.value), iterable, self.suite(), token)
         if not parenthesized:
             found = self.peek()
-            raise TitanSyntaxError("Expected a for-in loop or parenthesized loop header", found.line, found.column)
+            raise TitanSyntaxError("Expected 'for name in collection:'", found.line, found.column)
         initializer = self.assignment()
         self.expect("SEMI")
         condition = self.expression()
         self.expect("SEMI")
         step = self.assignment()
         self.expect("RPAREN")
-        return ForStatement(initializer, condition, step, self.statement(), token)
+        return ForStatement(initializer, condition, step, self.suite(), token)
 
     def function_definition(self) -> FunctionDefinition:
         token = self.expect("DEF")
@@ -391,9 +466,7 @@ class Parser:
             while self.accept("COMMA"):
                 parameters.append(str(self.expect("IDENT").value))
         self.expect("RPAREN")
-        body = self.statement()
-        if not isinstance(body, Block):
-            raise TitanSyntaxError("A function body must be a block", body.token.line, body.token.column)
+        body = self.suite()
         return FunctionDefinition(str(name.value), parameters, body, token)
 
     def assignment(self) -> Assignment:

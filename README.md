@@ -24,9 +24,8 @@ The interpreter has no dependency on Python `eval`; programs are tokenized, pars
 
 ```titan
 total = 0
-for (i = 1; i <= 5; i = i + 1) {
+for i in range(1, 6):
     total = total + i
-}
 ```
 
 Open the **Learn** page for syntax examples and **Practice** for guided challenges. The Playground shows final variable values and lets you inspect the token stream.
@@ -63,18 +62,28 @@ Built-in data types:
 
 Use Python-style literals such as `[1, 2]`, `(1, 2)`, `{"name": "Ada"}`, and `{1, 2}`. Index sequences and mappings with brackets; item assignment is supported for lists and dictionaries. `type(value)` returns the Titan type name. Collection conversions are limited to 10,000 items.
 
+## Indentation and blocks
+
+Titan uses Python-style blocks: put a colon at the end of an `if`, `else`, `while`, `for`, or `def` header, then indent the body by four spaces. The Playground editor auto-indents when you press Enter after a colon. Tabs, unexpected indentation, and inconsistent dedents raise `TitanIndentationError`.
+Curly braces are used for dictionary and set literals, not for code blocks.
+
+```titan
+if score >= 60:
+    passed = 1
+else:
+    passed = 0
+```
+
 ## Data-structure programming
 
 Titan supports collection iteration, membership checks, slicing, common mutable collection methods, and user-defined functions:
 
 ```titan
-def sum_items(items) {
+def sum_items(items):
     total = 0
-    for item in items {
+    for item in items:
         total = total + item
-    }
     return total
-}
 
 stack = [2, 4, 6]
 stack.append(8)
@@ -84,6 +93,6 @@ top = stack.pop()
 total = sum_items(stack)
 ```
 
-Lists support `append`, `extend`, `pop`, and `remove`; sets support `add`, `remove`, and `discard`; dictionaries support `get`, `pop`, and `update`. `for item in collection` iterates through a sequence or mapping keys. Function parameters and assignments are local; functions can read top-level variables. An explicit `return` requires a value; a function that reaches its end returns `None`. Function calls are limited to 100 nested levels.
+Lists support `append`, `extend`, `pop`, and `remove`; sets support `add`, `remove`, and `discard`; dictionaries support `get`, `pop`, and `update`. `for item in collection:` iterates through a sequence or mapping keys. Function parameters and assignments are local; functions can read top-level variables. An explicit `return` requires a value; a function that reaches its end returns `None`. Function calls are limited to 100 nested levels.
 
 Use `#` to start a comment. A program is limited to 10,000 interpreter operations per run.

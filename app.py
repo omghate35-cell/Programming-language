@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import streamlit as st
+from streamlit_ace import st_ace
 
 from titan import TitanError, run_program
 
@@ -18,28 +19,24 @@ STARTERS = {
     "Arithmetic warm-up": "first = 12\nsecond = 4\nanswer = first + second * 2",
     "Branching · pass or retry": (
         "score = 72\n"
-        "if (score >= 60) {\n"
+        "if score >= 60:\n"
         "    status = 1\n"
-        "} else {\n"
-        "    status = 0\n"
-        "}"
+        "else:\n"
+        "    status = 0"
     ),
     "Looping · count to five": (
         "total = 0\n"
-        "for (i = 1; i <= 5; i = i + 1) {\n"
-        "    total = total + i\n"
-        "}"
+        "for i in range(1, 6):\n"
+        "    total = total + i"
     ),
     "Nested loops · multiplication grid": (
         "i = 1\ntotal = 0\n"
-        "while (i <= 3) {\n"
+        "while i <= 3:\n"
         "    j = 1\n"
-        "    while (j <= 3) {\n"
+        "    while j <= 3:\n"
         "        total = total + (i * j)\n"
         "        j = j + 1\n"
-        "    }\n"
         "    i = i + 1\n"
-        "}"
     ),
     "Strings · greet a name": (
         'name = "Titan"\n'
@@ -59,13 +56,11 @@ STARTERS = {
         "print(type(values), type(profile), type(missing))"
     ),
     "Data structures · stack and sum": (
-        "def sum_items(items) {\n"
+        "def sum_items(items):\n"
         "    total = 0\n"
-        "    for item in items {\n"
+        "    for item in items:\n"
         "        total = total + item\n"
-        "    }\n"
         "    return total\n"
-        "}\n"
         "stack = [2, 4, 6]\n"
         "stack.append(8)\n"
         "has_four = 4 in stack\n"
@@ -79,19 +74,19 @@ STARTERS = {
 CHALLENGES = {
     "01 · The first loop": {
         "goal": "Add the numbers 1 through 5. Finish with `total = 15`.",
-        "hint": "Start `i` at 1. Keep looping while `i <= 5`; update both `total` and `i`.",
+        "hint": "Start `i` at 1. Use `while i <= 5:` and indent updates to `total` and `i` by four spaces.",
         "expected": {"total": 15},
-        "starter": "i = 1\ntotal = 0\n\nwhile (i <= 5) {\n    # Add i to total, then increase i\n}",
+        "starter": "i = 1\ntotal = 0\n\nwhile i <= 5:\n    # Add i to total, then increase i",
     },
     "02 · Branch on a score": {
         "goal": "Set `badge` to 1 when `score` is at least 60, otherwise 0.",
-        "hint": "Use `if (score >= 60) { ... } else { ... }`.",
+        "hint": "Use `if score >= 60:` and indent each branch by four spaces.",
         "expected": {"badge": 1},
         "starter": "score = 74\n\n# Add an if / else statement here",
     },
     "03 · Factorial builder": {
         "goal": "Use a for-loop to compute `factorial = 120` (5!).",
-        "hint": "Multiply the running result by `i` on every pass from 1 to 5.",
+        "hint": "Use `for i in range(1, 6):` and multiply the running result by `i` on each pass.",
         "expected": {"factorial": 120},
         "starter": "factorial = 1\n\n# Add a for-loop from 1 through 5",
     },
@@ -102,12 +97,14 @@ def load_starter() -> None:
     selected = st.session_state.get("starter_choice")
     if selected in STARTERS:
         st.session_state.source_code = STARTERS[selected]
+        st.session_state.editor_version += 1
     st.session_state.starter_choice = "Pick a starter"
 
 
 def load_challenge() -> None:
     challenge = CHALLENGES[st.session_state.challenge_choice]
     st.session_state.source_code = challenge["starter"]
+    st.session_state.editor_version += 1
     st.session_state.active_page = "Playground"
 
 
@@ -134,8 +131,6 @@ st.markdown(
     .surface-copy { color:#9daaad;font-size:13px;line-height:1.65; }
     .chip { display:inline-block;border:1px solid #344345;border-radius:30px;padding:6px 10px;color:#c1cdca;font:11px 'DM Mono',monospace;margin:4px 5px 0 0; }
     .step-number { color:var(--mint);font:500 12px 'DM Mono',monospace; }
-    div[data-testid="stTextArea"] textarea { background:#0b1113;color:#e5f0e9;border:1px solid #2b3a3b;border-radius:12px;font:13px/1.7 'DM Mono',monospace; }
-    div[data-testid="stTextArea"] textarea:focus { border-color:#b8f34a;box-shadow:0 0 0 1px #b8f34a; }
     div.stButton > button, div.stDownloadButton > button { border-radius:10px;border:1px solid #b8f34a;background:#b8f34a;color:#14200a;font-weight:800;transition:all .15s ease; }
     div.stButton > button:hover, div.stDownloadButton > button:hover { border-color:#d0ff7a;background:#d0ff7a;color:#14200a;transform:translateY(-1px); }
     div[data-testid="stMetric"] { background:#121b1d;border:1px solid #283639;border-radius:13px;padding:12px 15px; }
@@ -152,6 +147,8 @@ st.markdown(
 
 if "source_code" not in st.session_state:
     st.session_state.source_code = STARTERS["Looping · count to five"]
+if "editor_version" not in st.session_state:
+    st.session_state.editor_version = 0
 if "last_run" not in st.session_state:
     st.session_state.last_run = None
 if "active_page" not in st.session_state:
@@ -225,15 +222,23 @@ if page == "Playground":
             on_change=load_starter,
             label_visibility="collapsed",
         )
-        with st.form("run_titan", clear_on_submit=False):
-            st.text_area(
-                "Titan source",
-                key="source_code",
-                height=340,
-                label_visibility="collapsed",
-                help="Titan supports arithmetic, comparisons, if/else, while, and for loops.",
-            )
-            run_clicked = st.form_submit_button("▶  Run Titan program", use_container_width=True)
+        st.markdown('<div class="muted">Use four spaces to indent. Press Enter after `:` to start an indented block.</div>', unsafe_allow_html=True)
+        edited_code = st_ace(
+            value=st.session_state.source_code,
+            language="python",
+            theme="tomorrow_night",
+            key=f"titan_code_editor_{st.session_state.editor_version}",
+            height=340,
+            tab_size=4,
+            auto_update=True,
+            show_gutter=True,
+            show_print_margin=False,
+            wrap=True,
+            keybinding="vscode",
+        )
+        if edited_code is not None:
+            st.session_state.source_code = edited_code
+        run_clicked = st.button("▶  Run Titan program", use_container_width=True)
         st.download_button(
             "↓  Download as .TI",
             data=st.session_state.source_code,
@@ -305,29 +310,25 @@ if page == "Playground":
             name = "Titan"
             greeting = "Hello, " + name
             print(greeting)
-            if (score >= 60) {
+            if score >= 60:
                 badge = 1
-            } else {
+            else:
                 badge = 0
-            }
 
-            for (i = 1; i <= 5; i = i + 1) {
+            for i in range(1, 6):
                 badge = badge + i
-            }
 
-            def sum_items(items) {
+            def sum_items(items):
                 total = 0
-                for item in items {
+                for item in items:
                     total = total + item
-                }
                 return total
-            }
             ```
             Operators: `+ - * /` and `== < > <= >=`. Use `#` for a comment.
             Math functions: `abs`, `min`, `max`, `sqrt`, `pow`, and `round`.
             Strings: double or single quotes; `print`, `len`, `upper`, and `lower`.
             Types: `int`, `float`, `complex`, `str`, `list`, `tuple`, `range`, `dict`, `set`, `frozenset`, `bool`, and `None`.
-            Data structures: `for item in collection`, `item in collection`, slices such as `items[1:4]`, list/set/dict methods, and `def name(args) { ... return value }`.
+            Data structures: `for item in collection:`, `item in collection`, slices such as `items[1:4]`, list/set/dict methods, and `def name(args):` with an indented body.
             """
         )
 
@@ -338,9 +339,9 @@ elif page == "Learn":
     lessons = [
         ("01", "Values & variables", "Names remember values so you can reuse and update them.", "lives = 3\nbonus = lives + 2"),
         ("02", "Arithmetic & math functions", "Titan supports arithmetic and built-in math helpers.", "whole = abs(-7)\nsmallest = min(3, 8, 2)\nlargest = max(3, 8, 2)\nroot = sqrt(25)\npower = pow(2, 5)\nrounded = round(3.6)\nresult = 4 + 3 * (8 - 6)"),
-        ("03", "Make a decision", "A comparison gives an if statement a true-or-false condition. The else branch is optional.", "score = 72\nif (score >= 60) {\n    passed = 1\n} else {\n    passed = 0\n}"),
-        ("04", "Repeat with a loop", "A while loop repeats as long as its condition stays true. Update the counter inside the block.", "i = 1\nwhile (i <= 3) {\n    total = i\n    i = i + 1\n}"),
-        ("05", "Count with for", "A for loop keeps initialization, condition, and update together.", "total = 0\nfor (i = 1; i <= 5; i = i + 1) {\n    total = total + i\n}"),
+        ("03", "Make a decision", "A comparison gives an if statement a true-or-false condition. The else branch is optional.", "score = 72\nif score >= 60:\n    passed = 1\nelse:\n    passed = 0"),
+        ("04", "Repeat with a loop", "A while loop repeats as long as its condition stays true. Update the counter inside the block.", "i = 1\nwhile i <= 3:\n    total = i\n    i = i + 1"),
+        ("05", "Count with for", "A for loop iterates over a range of numbers.", "total = 0\nfor i in range(1, 6):\n    total = total + i"),
         ("06", "Strings & output", "Create strings, join them, print output, and use string helpers.", 'name = "Titan"\ngreeting = "Hello, " + name\nsize = len(greeting)\nshout = upper(name)\nquiet = lower("LOUD")\nprint(greeting, size, shout, quiet)'),
         ("07", "Integer, float & complex", "Use the three numeric types and convert values with their constructors.", 'count = int("12")\nprice = float("2.5")\npoint = complex(3, 4)\nconverted = complex(2)\nprint(type(count), type(price), type(point))'),
         ("08", "Lists", "Lists are mutable ordered sequences. Read and update an item by index.", "scores = [10, 20, 30]\nfirst = scores[0]\nscores[1] = 25\nprint(first, scores)"),
@@ -349,13 +350,13 @@ elif page == "Learn":
         ("11", "Sets & frozensets", "Sets keep unique values; a frozenset is an immutable set.", 'colors = {"red", "blue", "red"}\nfixed = frozenset(["green", "gold"])\nprint(len(colors), type(fixed))'),
         ("12", "Booleans & None", "Use `True` and `False` for truth values and `None` for an absent value.", 'active = bool(1)\npaused = False\nresult = None\nprint(type(active), type(paused), type(result))'),
         ("13", "Collection conversions & type()", "Construct collections from existing sequences and check a value's type.", 'values = [1, 2, 2]\nunique = set(values)\nfixed = tuple(values)\nlookup = dict([("answer", 42)])\nprint(type(unique), type(fixed), lookup["answer"])'),
-        ("14", "Iterate over a collection", "A for-in loop visits each item in a sequence or each key in a dictionary.", "values = [2, 4, 6]\ntotal = 0\nfor value in values {\n    total = total + value\n}\nprint(total)"),
+        ("14", "Iterate over a collection", "A for-in loop visits each item in a sequence or each key in a dictionary.", "values = [2, 4, 6]\ntotal = 0\nfor value in values:\n    total = total + value\nprint(total)"),
         ("15", "Membership with in", "Use `in` to check whether a value is present in a collection or dictionary key set.", 'values = [2, 4, 6]\nhas_four = 4 in values\nperson = {"name": "Ada"}\nhas_name = "name" in person\nprint(has_four, has_name)'),
         ("16", "Slices", "Slices select a range of sequence items; list slices can also be updated.", "values = [10, 20, 30, 40, 50]\nmiddle = values[1:4]\nevery_other = values[::2]\nvalues[1:3] = [21, 31]\nprint(middle, every_other, values)"),
         ("17", "List methods", "Grow, combine, remove, and retrieve items with the supported list methods.", "items = [1, 2]\nitems.append(3)\nitems.extend([4, 5])\nremoved = items.remove(2)\nlast = items.pop()\nprint(items, last)"),
         ("18", "Set methods", "Add unique items, remove a present item, or discard an item if it may be absent.", 'tags = {"red"}\ntags.add("blue")\ntags.remove("red")\ntags.discard("missing")\nprint(tags)'),
         ("19", "Dictionary methods", "Use get for optional keys, update to merge entries, and pop to remove and return a value.", 'person = {"name": "Ada"}\nscore = person.get("score", 0)\nperson.update({"score": 10})\nname = person.pop("name")\nprint(name, score, person["score"])'),
-        ("20", "Functions & return", "Define reusable functions with parameters and return a value. Recursive calls work too.", "def factorial(n) {\n    if (n <= 1) {\n        return 1\n    }\n    return n * factorial(n - 1)\n}\nanswer = factorial(5)\nprint(answer)"),
+        ("20", "Functions & return", "Define reusable functions with parameters and return a value. Recursive calls work too.", "def factorial(n):\n    if n <= 1:\n        return 1\n    return n * factorial(n - 1)\nanswer = factorial(5)\nprint(answer)"),
     ]
     for number, title, copy, code in lessons:
         with st.expander(f"{number}  ·  {title}", expanded=number == "01"):
