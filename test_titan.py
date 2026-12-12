@@ -51,6 +51,22 @@ if (total == 15) {
         with self.assertRaisesRegex(TitanRuntimeError, "Division by zero.*line 1"):
             run_program("answer = 10 / (5 - 5)")
 
+    def test_math_builtin_functions(self):
+        source = (
+            "a = abs(-12)\n"
+            "b = min(4, 9, 2)\n"
+            "c = max(4, 9, 2)\n"
+            "d = sqrt(16)\n"
+            "e = pow(3, 4)\n"
+            "f = round(3.6)\n"
+        )
+        _, environment, _ = run_program(source)
+        self.assertEqual(environment, {"a": 12, "b": 2, "c": 9, "d": 4.0, "e": 81, "f": 4})
+
+    def test_math_functions_reject_invalid_arguments(self):
+        with self.assertRaisesRegex(TitanRuntimeError, "square root of a negative number"):
+            run_program("answer = sqrt(-1)")
+
 
 if __name__ == "__main__":
     unittest.main()

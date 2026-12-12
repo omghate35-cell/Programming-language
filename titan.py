@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import math
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -41,6 +42,7 @@ _TOKEN_RE = re.compile(
     r"|(?P<ASSIGN>=)"
     r"|(?P<LPAREN>\()|(?P<RPAREN>\))"
     r"|(?P<LBRACE>\{)|(?P<RBRACE>\})"
+    r"|(?P<COMMA>,)"
     r"|(?P<SEMI>;)"
     r"|(?P<MISMATCH>.)"
 )
@@ -85,6 +87,13 @@ class Number:
 @dataclass
 class Variable:
     name: str
+    token: Token
+
+
+@dataclass
+class FunctionCall:
+    name: str
+    arguments: List[object]
     token: Token
 
 
@@ -271,6 +280,14 @@ class Parser:
             return Number(token.value, token)  # type: ignore[arg-type]
         if token.kind == "IDENT":
             self.position += 1
+            if self.accept("LPAREN"):
+                arguments: List[object] = []
+                if self.peek().kind != "RPAREN":
+                    arguments.append(self.expression())
+                    while self.accept("COMMA"):
+                        arguments.append(self.expression())
+                self.expect("RPAREN")
+                return FunctionCall(str(token.value), arguments, token)
             return Variable(str(token.value), token)
         if self.accept("LPAREN"):
             node = self.expression()
@@ -310,6 +327,36 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                 line, column = _location(node)
                 raise TitanRuntimeError(f"Undefined variable {node.name!r}", line, column)
             return environment[node.name]
+        if isinstance(node, FunctionCall):
+            arguments = [evaluate(argument) for argument in node.arguments]
+            if any(not _is_number(argument) for argument in arguments):
+                line, column = _location(node)
+                raise TitanRuntimeError("Built-in functions need number arguments", line, column)
+
+            try:
+                if node.name == "abs" and len(arguments) == 1:
+                    return abs(arguments[0])
+                if node.name == "min" and len(arguments) >= 2:
+                    return min(arguments)
+                if node.name == "max" and len(arguments) >= 2:
+                    return max(arguments)
+                if node.name == "sqrt" and len(arguments) == 1:
+                    if arguments[0] < 0:
+                        raise ValueError("square root of a negative number")
+                    return math.sqrt(arguments[0])
+                if node.name == "pow" and len(arguments) == 2:
+                    result = arguments[0] ** arguments[1]
+                    if isinstance(result, complex):
+                        raise ValueError("power produced a complex number")
+                    return result
+                if node.name == "round" and len(arguments) == 1:
+                    return round(arguments[0])
+            except (ValueError, OverflowError) as error:
+                line, column = _location(node)
+                raise TitanRuntimeError(str(error), line, column) from error
+
+            line, column = _location(node)
+            raise TitanRuntimeError(f"Unknown or invalid function call {node.name!r}", line, column)
         if isinstance(node, Unary):
             value = evaluate(node.operand)
             if not _is_number(value):

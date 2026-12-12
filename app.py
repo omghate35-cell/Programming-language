@@ -264,6 +264,7 @@ if page == "Playground":
             """
             ```titan
             score = 72
+            distance = abs(-12)
             if (score >= 60) {
                 badge = 1
             } else {
@@ -275,6 +276,7 @@ if page == "Playground":
             }
             ```
             Operators: `+ - * /` and `== < > <= >=`. Use `#` for a comment.
+            Math functions: `abs`, `min`, `max`, `sqrt`, `pow`, and `round`.
             """
         )
 
@@ -294,7 +296,7 @@ elif page == "Learn":
             text_col, code_col = st.columns([1, 1])
             text_col.write(copy)
             code_col.code(code, language="text")
-    st.info("Titan currently produces its result as the final variable state; it does not yet include print statements, functions, or strings.")
+    st.info("Titan currently produces its result as the final variable state; it does not yet include print statements, user-defined functions, or strings.")
 
 else:
     st.markdown('<div class="surface-label">03 / PRACTICE DECK</div>', unsafe_allow_html=True)

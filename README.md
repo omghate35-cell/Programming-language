@@ -31,4 +31,15 @@ for (i = 1; i <= 5; i = i + 1) {
 
 Open the **Learn** page for syntax examples and **Practice** for guided challenges. The Playground shows final variable values and lets you inspect the token stream.
 
-Supported operators: `+`, `-`, `*`, `/`, `==`, `<`, `>`, `<=`, and `>=`. Use `#` to start a comment. A program is limited to 10,000 interpreter operations per run.
+Supported operators: `+`, `-`, `*`, `/`, `==`, `<`, `>`, `<=`, and `>=`.
+
+Built-in math functions:
+
+- `abs(number)`
+- `min(number1, number2, ...)`
+- `max(number1, number2, ...)`
+- `sqrt(number)`
+- `pow(number, exponent)`
+- `round(number)`
+
+Use `#` to start a comment. A program is limited to 10,000 interpreter operations per run.
