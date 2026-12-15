@@ -43,6 +43,16 @@ STARTERS = {
         'greeting = "Hello, " + name\n'
         "print(greeting)"
     ),
+    "Interactive · greet someone": (
+        'name = input("What is your name? ")\n'
+        'print("Hello, " + name)'
+    ),
+    "Interactive · triangle area": (
+        'height = int(input("Enter height:"))\n'
+        'base = int(input("Enter base:"))\n'
+        "area = 1/2*height*base\n"
+        'print("Area of triangle is:", area)'
+    ),
     "Data types · collections": (
         'name = "Titan"\n'
         "values = [1, 2, 3]\n"
@@ -238,6 +248,13 @@ if page == "Playground":
         )
         if edited_code is not None:
             st.session_state.source_code = edited_code
+        st.text_area(
+            "Program input",
+            key="program_input",
+            height=90,
+            placeholder="Enter one value per line, in the order input() is called",
+            help="Each input() call consumes one line. An empty line is an empty string.",
+        )
         run_clicked = st.button("▶  Run Titan program", use_container_width=True)
         st.download_button(
             "↓  Download as .TI",
@@ -247,7 +264,10 @@ if page == "Playground":
         )
         if run_clicked:
             try:
-                tokens, environment, steps, output = run_program(st.session_state.source_code)
+                tokens, environment, steps, output = run_program(
+                    st.session_state.source_code,
+                    input_values=st.session_state.program_input.splitlines(),
+                )
                 st.session_state.last_run = {
                     "ok": True,
                     "tokens": tokens,
@@ -326,7 +346,7 @@ if page == "Playground":
             ```
             Operators: `+ - * /` and `== < > <= >=`. Use `#` for a comment.
             Math functions: `abs`, `min`, `max`, `sqrt`, `pow`, and `round`.
-            Strings: double or single quotes; `print`, `len`, `upper`, and `lower`.
+            Strings: double or single quotes; `input`, `print`, `len`, `upper`, and `lower`.
             Types: `int`, `float`, `complex`, `str`, `list`, `tuple`, `range`, `dict`, `set`, `frozenset`, `bool`, and `None`.
             Data structures: `for item in collection:`, `item in collection`, slices such as `items[1:4]`, list/set/dict methods, and `def name(args):` with an indented body.
             """
@@ -342,7 +362,7 @@ elif page == "Learn":
         ("03", "Make a decision", "A comparison gives an if statement a true-or-false condition. The else branch is optional.", "score = 72\nif score >= 60:\n    passed = 1\nelse:\n    passed = 0"),
         ("04", "Repeat with a loop", "A while loop repeats as long as its condition stays true. Update the counter inside the block.", "i = 1\nwhile i <= 3:\n    total = i\n    i = i + 1"),
         ("05", "Count with for", "A for loop iterates over a range of numbers.", "total = 0\nfor i in range(1, 6):\n    total = total + i"),
-        ("06", "Strings & output", "Create strings, join them, print output, and use string helpers.", 'name = "Titan"\ngreeting = "Hello, " + name\nsize = len(greeting)\nshout = upper(name)\nquiet = lower("LOUD")\nprint(greeting, size, shout, quiet)'),
+        ("06", "Strings, input & output", "Create strings, read a line with input(), print output, and use string helpers.", 'name = input("What is your name? ")\ngreeting = "Hello, " + name\nsize = len(greeting)\nshout = upper(name)\nquiet = lower("LOUD")\nprint(greeting, size, shout, quiet)'),
         ("07", "Integer, float & complex", "Use the three numeric types and convert values with their constructors.", 'count = int("12")\nprice = float("2.5")\npoint = complex(3, 4)\nconverted = complex(2)\nprint(type(count), type(price), type(point))'),
         ("08", "Lists", "Lists are mutable ordered sequences. Read and update an item by index.", "scores = [10, 20, 30]\nfirst = scores[0]\nscores[1] = 25\nprint(first, scores)"),
         ("09", "Tuples & ranges", "Tuples are fixed ordered values; range creates a sequence of integers.", "point = (3, 4)\nx = point[0]\nsteps = range(1, 6, 2)\nthird_step = steps[1]\nprint(x, third_step, len(steps))"),

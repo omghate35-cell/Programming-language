@@ -100,6 +100,36 @@ else:
         self.assertEqual(environment["lower_name"], "titan")
         self.assertEqual(output, ["Hello, Titan"])
 
+    def test_input_reads_strings_and_displays_prompt(self):
+        source = (
+            'name = input("What is your name? ")\n'
+            'city = input()\n'
+            'print("Hello, " + name)\n'
+        )
+        _, environment, _, output = run_program(source, input_values=["Ada", "London"])
+        self.assertEqual(environment, {"name": "Ada", "city": "London"})
+        self.assertEqual(output, ["What is your name? ", "Hello, Ada"])
+
+    def test_input_can_be_converted_and_used_in_calculations(self):
+        source = (
+            'a = int(input("Enter height:"))\n'
+            'b = int(input("Enter base:"))\n'
+            "Area = 1/2*a*b\n"
+            'print("Area of triangle is:", Area)'
+        )
+        _, environment, _, output = run_program(source, input_values=["6", "8"])
+        self.assertEqual(environment, {"a": 6, "b": 8, "Area": 24.0})
+        self.assertEqual(
+            output,
+            ["Enter height:", "Enter base:", "Area of triangle is: 24.0"],
+        )
+
+    def test_input_requires_values_and_accepts_at_most_one_prompt(self):
+        with self.assertRaisesRegex(TitanRuntimeError, "No input available for input\\(\\).*line 1"):
+            run_program("name = input()")
+        with self.assertRaisesRegex(TitanRuntimeError, "input\\(\\) takes at most 1 argument"):
+            run_program('name = input("Name", "extra")', input_values=["Ada"])
+
     def test_builtin_types_literals_constructors_and_index_updates(self):
         source = (
             'text = str(42)\n'

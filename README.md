@@ -44,11 +44,23 @@ Built-in math functions:
 Built-in string and output functions:
 
 - `"text"` or `'text'` string literals
+- `input()` or `input(prompt)` reads the next line from program input and returns it as text
 - `print(value)`
 - `"left" + "right"` string concatenation
 - `len(text)`
 - `upper(text)`
 - `lower(text)`
+
+In the Playground, enter one input value per line in **Program input**. Each `input()` call consumes the next line; an empty line is an empty string. The optional prompt is included in run output. For example:
+
+```titan
+height = int(input("Enter height:"))
+base = int(input("Enter base:"))
+area = 1/2*height*base
+print("Area of triangle is:", area)
+```
+
+Enter `6` and `8` on separate lines in **Program input** to calculate an area of `24.0`. `int(input(...))` converts the entered text to a number. When using the interpreter API directly, pass supplied input lines with `run_program(source, input_values=["6", "8"])`. Running a program that calls `input()` without an available line raises a `TitanRuntimeError`.
 
 Built-in data types:
 

@@ -669,13 +669,18 @@ def _bounded_values(value: object) -> List[object]:
     return values
 
 
-def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], int, List[str]]:
+def execute(
+    program: Block,
+    max_steps: int = 10000,
+    input_values: Optional[Iterable[str]] = None,
+) -> Tuple[Dict[str, object], int, List[str]]:
     environment: Dict[str, object] = {}
     scopes: List[Dict[str, object]] = [environment]
     functions: Dict[str, FunctionDefinition] = {}
     call_depth = [0]
     steps = [0]
     output: List[str] = []
+    inputs = iter(input_values) if input_values is not None else iter(())
 
     def tick(node: object) -> None:
         steps[0] += 1
@@ -768,6 +773,25 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
                     call_depth[0] -= 1
                     scopes.pop()
                 return None
+            if node.name == "input":
+                if len(arguments) > 1:
+                    line, column = _location(node)
+                    raise TitanRuntimeError(
+                        f"input() takes at most 1 argument, got {len(arguments)}",
+                        line,
+                        column,
+                    )
+                if arguments:
+                    output.append(str(arguments[0]))
+                try:
+                    value = next(inputs)
+                except StopIteration as error:
+                    line, column = _location(node)
+                    raise TitanRuntimeError("No input available for input()", line, column) from error
+                if not isinstance(value, str):
+                    line, column = _location(node)
+                    raise TitanRuntimeError("input values must be strings", line, column)
+                return value
             if node.name == "print":
                 output.append(" ".join(str(argument) for argument in arguments))
                 return ""
@@ -1073,8 +1097,14 @@ def execute(program: Block, max_steps: int = 10000) -> Tuple[Dict[str, object], 
     return environment, steps[0], output
 
 
-def run_program(source: str, max_steps: int = 10000) -> Tuple[List[Token], Dict[str, object], int, List[str]]:
+def run_program(
+    source: str,
+    max_steps: int = 10000,
+    input_values: Optional[Iterable[str]] = None,
+) -> Tuple[List[Token], Dict[str, object], int, List[str]]:
     tokens = tokenize(source)
     program = Parser(tokens).parse()
-    environment, steps, output = execute(program, max_steps=max_steps)
+    environment, steps, output = execute(
+        program, max_steps=max_steps, input_values=input_values
+    )
     return tokens[:-1], environment, steps, output
