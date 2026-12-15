@@ -125,7 +125,10 @@ else:
         )
 
     def test_input_requires_values_and_accepts_at_most_one_prompt(self):
-        with self.assertRaisesRegex(TitanRuntimeError, "No input available for input\\(\\).*line 1"):
+        with self.assertRaisesRegex(
+            TitanRuntimeError,
+            "No input available for input\\(\\); provide one input value for each input\\(\\) call.*line 1",
+        ):
             run_program("name = input()")
         with self.assertRaisesRegex(TitanRuntimeError, "input\\(\\) takes at most 1 argument"):
             run_program('name = input("Name", "extra")', input_values=["Ada"])

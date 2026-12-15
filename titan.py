@@ -787,7 +787,11 @@ def execute(
                     value = next(inputs)
                 except StopIteration as error:
                     line, column = _location(node)
-                    raise TitanRuntimeError("No input available for input()", line, column) from error
+                    raise TitanRuntimeError(
+                        "No input available for input(); provide one input value for each input() call",
+                        line,
+                        column,
+                    ) from error
                 if not isinstance(value, str):
                     line, column = _location(node)
                     raise TitanRuntimeError("input values must be strings", line, column)

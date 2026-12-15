@@ -108,6 +108,10 @@ def load_starter() -> None:
     if selected in STARTERS:
         st.session_state.source_code = STARTERS[selected]
         st.session_state.editor_version += 1
+        st.session_state.program_input = {
+            "Interactive · greet someone": "Ada",
+            "Interactive · triangle area": "6\n8",
+        }.get(selected, "")
     st.session_state.starter_choice = "Pick a starter"
 
 
@@ -252,8 +256,8 @@ if page == "Playground":
             "Program input",
             key="program_input",
             height=90,
-            placeholder="Enter one value per line, in the order input() is called",
-            help="Each input() call consumes one line. An empty line is an empty string.",
+            placeholder="For the triangle example, enter 6 on the first line and 8 on the second",
+            help="Enter one value per line, matching the order of input() calls. Empty lines are valid empty-string inputs.",
         )
         run_clicked = st.button("▶  Run Titan program", use_container_width=True)
         st.download_button(
